@@ -27,6 +27,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -354,4 +355,101 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req.Header.Set(t.header, t.value)
 
 	return http.DefaultTransport.RoundTrip(req)
+}
+
+// failListener fails each Accept, as a listener that its socket lost does.
+type failListener struct {
+	net.Listener
+}
+
+func (failListener) Accept() (net.Conn, error) {
+	return nil, errors.New("socket closed")
+}
+
+func (s *ServerPublicTestSuite) TestStart() {
+	tests := []struct {
+		name string
+		// listeners returns the listeners of the row, opened.
+		listeners func() []net.Listener
+		// stop ends ctx after the server answers, when set.
+		stop    bool
+		wantErr string
+		wantLog []string
+	}{
+		{
+			name: "each listener serves until ctx ends, then each closes",
+			listeners: func() []net.Listener {
+				return []net.Listener{s.listen(), s.listen()}
+			},
+			stop:    true,
+			wantLog: []string{`msg="osapi-mcp listens"`, "/mcp"},
+		},
+		{
+			name: "a listener that fails ends Start with its error",
+			listeners: func() []net.Listener {
+				return []net.Listener{s.listen(), failListener{Listener: s.listen()}}
+			},
+			wantErr: "serve: socket closed",
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			var logs bytes.Buffer
+			srv := &server.Server{
+				Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				Now:    time.Now,
+			}
+			listeners := tt.listeners()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			done := make(chan error, 1)
+			go func() { done <- srv.Start(ctx, listeners) }()
+			if tt.stop {
+				for _, ln := range listeners {
+					s.answers(ln)
+				}
+				cancel()
+			}
+
+			select {
+			case err := <-done:
+				if tt.wantErr != "" {
+					s.EqualError(err, tt.wantErr)
+				} else {
+					s.NoError(err)
+				}
+			case <-time.After(5 * time.Second):
+				s.Fail("Start did not end")
+			}
+			for _, want := range tt.wantLog {
+				s.Contains(logs.String(), want)
+			}
+			for _, ln := range listeners {
+				_, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second)
+				s.Error(err, "the listener closes")
+			}
+		})
+	}
+}
+
+// listen returns a listener on a free port of loopback.
+func (s *ServerPublicTestSuite) listen() net.Listener {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	s.Require().NoError(err)
+
+	return ln
+}
+
+// answers waits until ln answers HTTP.
+func (s *ServerPublicTestSuite) answers(ln net.Listener) {
+	s.Eventually(func() bool {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/none")
+		if err != nil {
+			return false
+		}
+
+		return resp.Body.Close() == nil
+	}, 5*time.Second, 10*time.Millisecond)
 }
