@@ -149,7 +149,7 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com/osapi-io/osapi-lab)
+        - prefix(github.com/osapi-io/osapi-mcp)
       custom-order: true
 
 issues:
