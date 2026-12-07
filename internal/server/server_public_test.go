@@ -1,0 +1,345 @@
+// Copyright (c) 2026 John Dewey
+
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to
+// deal in the Software without restriction, including without limitation the
+// rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+// sell copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+// FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
+
+package server_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/suite"
+	"go.uber.org/mock/gomock"
+
+	"github.com/osapi-io/osapi-lab/internal/audit"
+	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-lab/internal/server"
+	"github.com/osapi-io/osapi-lab/internal/server/mocks"
+)
+
+// now is the clock of each test.
+var now = time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+
+// alice is the caller of each test: an agent on this machine, on loopback.
+var alice = caller.Caller{LocalUser: "alice", PID: 4242, Command: "claude", Addr: "127.0.0.1:1"}
+
+// peer is a caller from the tailnet.
+var peer = caller.Caller{Login: "alice@example.com", Node: "laptop", Addr: "100.64.0.2:51000"}
+
+// auditWriter is an io.Writer that a test reads after the server wrote to
+// it from the goroutine of a request.
+type auditWriter struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	fail bool
+}
+
+func (w *auditWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.fail {
+		return 0, errors.New("disk full")
+	}
+
+	return w.buf.Write(p)
+}
+
+// entries returns the audit entries that the server wrote.
+func (w *auditWriter) entries() []audit.Entry {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []audit.Entry
+	for line := range strings.Lines(w.buf.String()) {
+		var e audit.Entry
+		if err := json.Unmarshal([]byte(line), &e); err == nil {
+			out = append(out, e)
+		}
+	}
+
+	return out
+}
+
+// serverSuite starts the server over HTTP with mocks, and a client of it.
+type serverSuite struct {
+	suite.Suite
+
+	lab     *mocks.MockLab
+	gh      *mocks.MockGitHub
+	tailnet *mocks.MockIdentifier
+	local   *mocks.MockIdentifier
+	audit   *auditWriter
+	http    *httptest.Server
+	session *mcp.ClientSession
+}
+
+func (s *serverSuite) SetupSubTest() {
+	s.start(false)
+}
+
+func (s *serverSuite) TearDownSubTest() {
+	s.stop()
+}
+
+// start starts the server and connects a client, with an audit log that
+// fails each write when failAudit is true.
+func (s *serverSuite) start(failAudit bool) {
+	ctrl := gomock.NewController(s.T())
+	s.lab = mocks.NewMockLab(ctrl)
+	s.gh = mocks.NewMockGitHub(ctrl)
+	s.tailnet = mocks.NewMockIdentifier(ctrl)
+	s.local = mocks.NewMockIdentifier(ctrl)
+	s.local.EXPECT().WhoIs(gomock.Any(), gomock.Any()).Return(alice, nil).AnyTimes()
+	s.audit = &auditWriter{fail: failAudit}
+
+	srv := &server.Server{
+		Lab:     s.lab,
+		GitHub:  s.gh,
+		Tailnet: s.tailnet,
+		Local:   s.local,
+		Audit:   audit.New(s.audit),
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version: "test",
+		Now:     func() time.Time { return now },
+	}
+	s.http = httptest.NewServer(srv.Handler())
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   s.http.URL + server.Path,
+		MaxRetries: -1,
+	}, nil)
+	s.Require().NoError(err)
+	s.session = session
+}
+
+func (s *serverSuite) stop() {
+	_ = s.session.Close()
+	s.http.Close()
+}
+
+// call calls a tool, and returns its result and its structured output as
+// JSON.
+func (s *serverSuite) call(
+	name string,
+	args any,
+) (*mcp.CallToolResult, string) {
+	res, err := s.session.CallTool(
+		context.Background(),
+		&mcp.CallToolParams{Name: name, Arguments: args},
+	)
+	s.Require().NoError(err)
+	out, err := json.Marshal(res.StructuredContent)
+	s.Require().NoError(err)
+
+	return res, string(out)
+}
+
+// text returns the text of a result, such as the message of an error.
+func text(res *mcp.CallToolResult) string {
+	var parts []string
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			parts = append(parts, t.Text)
+		}
+	}
+
+	return strings.Join(parts, "\n")
+}
+
+// jsonOf returns v as JSON.
+func (s *serverSuite) jsonOf(v any) string {
+	data, err := json.Marshal(v)
+	s.Require().NoError(err)
+
+	return string(data)
+}
+
+type ServerPublicTestSuite struct {
+	serverSuite
+}
+
+func TestServerPublicTestSuite(t *testing.T) {
+	suite.Run(t, new(ServerPublicTestSuite))
+}
+
+func (s *ServerPublicTestSuite) TestHandler() {
+	tests := []struct {
+		name  string
+		check func()
+	}{
+		{
+			name: "it lists each tool, and no tool that removes the lab",
+			check: func() {
+				res, err := s.session.ListTools(context.Background(), nil)
+				s.Require().NoError(err)
+				names := make([]string, 0, len(res.Tools))
+				for _, t := range res.Tools {
+					names = append(names, t.Name)
+					s.True(t.Annotations.ReadOnlyHint)
+				}
+				s.ElementsMatch(
+					[]string{"lab_status", "int_summary", "denials", "pr_status"},
+					names,
+				)
+			},
+		},
+		{
+			name: "a peer of the tailnet is named by Tailscale",
+			check: func() {
+				s.tailnet.EXPECT().WhoIs(gomock.Any(), peer.Addr).Return(peer, nil)
+
+				rec := s.post(peer.Addr)
+
+				s.Equal(http.StatusOK, rec.Code)
+			},
+		},
+		{
+			name: "an address that is not a peer of the tailnet is refused",
+			check: func() {
+				s.tailnet.EXPECT().
+					WhoIs(gomock.Any(), "192.0.2.1:51000").
+					Return(caller.Caller{}, errors.New("no match"))
+
+				rec := s.post("192.0.2.1:51000")
+
+				s.Equal(http.StatusForbidden, rec.Code)
+				s.Equal(
+					"the lab answers only peers of its tailnet and processes of its machine\n",
+					rec.Body.String(),
+				)
+			},
+		},
+		{
+			name: "a caller on loopback that the OS cannot name is refused",
+			check: func() {
+				local := mocks.NewMockIdentifier(gomock.NewController(s.T()))
+				local.EXPECT().
+					WhoIs(gomock.Any(), "[::1]:51000").
+					Return(caller.Caller{}, errors.New("no process"))
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, server.Path, strings.NewReader("{}"))
+				req.RemoteAddr = "[::1]:51000"
+				srv := &server.Server{
+					Local:  local,
+					Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+					Now:    time.Now,
+				}
+
+				srv.Handler().ServeHTTP(rec, req)
+
+				s.Equal(http.StatusForbidden, rec.Code)
+			},
+		},
+		{
+			name: "the caller in the audit is the one that Tailscale names, not one that the client sends",
+			check: func() {
+				s.lab.EXPECT().IntSummary("", nil, nil).Return(lab0(), nil)
+				spoof := &http.Client{Transport: headerTransport{
+					header: "X-Osapi-Lab-Caller",
+					value:  `{"login":"mallory@example.com"}`,
+				}}
+				client := mcp.NewClient(&mcp.Implementation{Name: "spoof", Version: "test"}, nil)
+				session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+					Endpoint: s.http.URL + server.Path, HTTPClient: spoof, MaxRetries: -1,
+				}, nil)
+				s.Require().NoError(err)
+				defer func() { _ = session.Close() }()
+
+				_, err = session.CallTool(
+					context.Background(),
+					&mcp.CallToolParams{Name: "int_summary", Arguments: map[string]any{}},
+				)
+				s.Require().NoError(err)
+
+				s.Equal([]audit.Entry{{
+					Time: now, Caller: alice, Tool: "int_summary", Input: json.RawMessage(`{}`),
+					Outcome: audit.OutcomeOK, Duration: "0s",
+				}}, s.audit.entries())
+			},
+		},
+		{
+			name: "a call whose audit line cannot be written fails",
+			check: func() {
+				s.stop()
+				s.start(true)
+				s.lab.EXPECT().IntSummary("", nil, nil).Return(lab0(), nil)
+
+				res, _ := s.call("int_summary", map[string]any{})
+
+				s.True(res.IsError)
+				s.Equal("int_summary: write audit entry: disk full", text(res))
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, tt.check)
+	}
+}
+
+// post sends an initialize request from remoteAddr to the server, and
+// returns the answer.
+func (s *serverSuite) post(remoteAddr string) *httptest.ResponseRecorder {
+	srv := &server.Server{
+		Lab:     s.lab,
+		GitHub:  s.gh,
+		Tailnet: s.tailnet,
+		Local:   s.local,
+		Audit:   audit.New(s.audit),
+		Logger: slog.New(
+			slog.NewTextHandler(io.Discard, nil),
+		),
+		Version: "test",
+		Now:     func() time.Time { return now },
+	}
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",` +
+		`"capabilities":{},"clientInfo":{"name":"test","version":"test"}}}`
+	req := httptest.NewRequest(http.MethodPost, server.Path, strings.NewReader(body))
+	req.RemoteAddr = remoteAddr
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	return rec
+}
+
+// headerTransport adds a header to each request.
+type headerTransport struct {
+	header string
+	value  string
+}
+
+func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set(t.header, t.value)
+
+	return http.DefaultTransport.RoundTrip(req)
+}

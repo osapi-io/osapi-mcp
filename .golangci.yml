@@ -1,0 +1,159 @@
+# golangci-lint v2 configuration.
+# https://golangci-lint.run/docs/configuration/file/
+
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - errcheck
+    - errname
+    - forbidigo
+    - govet
+    - ineffassign
+    - prealloc
+    - predeclared
+    - revive
+    - staticcheck
+    - unused
+
+  settings:
+    errcheck:
+      # A discarded error with _ is still an error that nobody checked
+      # (osapi-io/gohai#778). Check it, or write why it cannot fail.
+      check-blank: true
+    forbidigo:
+      # Code that is not a test never calls panic. It returns an error.
+      forbid:
+        - pattern: ^panic$
+          msg: return an error; code that is not a test does not panic
+        - pattern: ^(regexp|template)\.Must.*$
+          msg: use pattern.New or handle the error; a Must helper panics
+        - pattern: ^Must[A-Z].*$
+          msg: return an error; a Must helper panics
+    staticcheck:
+      # The default set, and ST1003, which checks the case of an initialism
+      # in a name. The initialisms are staticcheck's default list, which
+      # golangci-lint can not inherit, and ARN, IO, LUN, NUMA and TPM, which
+      # the facts of gohai have.
+      checks:
+        - all
+        - -ST1000
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+      initialisms:
+        - ACL
+        - AMQP
+        - API
+        - ARN
+        - ASCII
+        - CPU
+        - CSS
+        - DB
+        - DNS
+        - EOF
+        - GID
+        - GUID
+        - HTML
+        - HTTP
+        - HTTPS
+        - ID
+        - IO
+        - IP
+        - JSON
+        - LUN
+        - NUMA
+        - QPS
+        - RAM
+        - RPC
+        - RTP
+        - SIP
+        - SLA
+        - SMTP
+        - SQL
+        - SSH
+        - TCP
+        - TLS
+        - TPM
+        - TS
+        - TTL
+        - UDP
+        - UI
+        - UID
+        - URI
+        - URL
+        - UTF8
+        - UUID
+        - VM
+        - XML
+        - XMPP
+        - XSRF
+        - XSS
+    revive:
+      # Named rules, not the whole set: these are conventions Go itself
+      # has an opinion about. Rules that report a threshold are left out.
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: time-naming
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - forbidigo
+      # A test HTTP handler's write to its client. When it fails, the client
+      # reads a short body, and the test fails on that.
+      - path: _test\.go
+        linters:
+          - errcheck
+        text: "`(w\\.Write|io\\.WriteString)` is not checked"
+    paths:
+      # Go shipped inside a JS package. Not ours, and not tracked in git.
+      - node_modules
+    # The comments preset is not here: it hid revive's checks of doc
+    # comments, such as a license header that was a package's doc.
+    presets:
+      - std-error-handling
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+    - golines
+
+  settings:
+    # The three import groups of CONTRIBUTING, in this order. gci sorts
+    # and groups the imports, so goimports, which only split the standard
+    # library from the rest, is not run beside it: the two disagreed on a
+    # commented import.
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/osapi-io/osapi-lab)
+      custom-order: true
+
+issues:
+  # Defaults truncate: 50 findings per linter, and one per line.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
