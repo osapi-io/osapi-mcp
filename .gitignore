@@ -1,0 +1,7 @@
+.coverage/
+.worktrees/
+dist/
+.just/
+
+# The compiled binary at the root
+/osapi-mcp

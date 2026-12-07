@@ -25,7 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/command"
 )
 
 // osapi runs the osapi client of the lab, with the config of the lab, and

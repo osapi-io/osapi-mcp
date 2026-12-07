@@ -19,7 +19,7 @@
 // DEALINGS IN THE SOFTWARE.
 
 // Package mocks has the generated doubles of the interfaces of the server
-// package: the lab and GitHub.
+// package: the lab, the callers, the feedback and GitHub.
 package mocks
 
 //go:generate go tool go.uber.org/mock/mockgen -source=../types.go -destination=types.gen.go -package=mocks

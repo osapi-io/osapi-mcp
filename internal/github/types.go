@@ -20,7 +20,7 @@
 
 package github
 
-import "github.com/osapi-io/osapi-lab/internal/command"
+import "github.com/osapi-io/osapi-mcp/internal/command"
 
 // GitHub reads the pull requests of one owner through the gh CLI, with the
 // REST API, which the agents of the owner share a quota of.

@@ -28,9 +28,9 @@ import (
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
-	"github.com/osapi-io/osapi-lab/internal/command/mocks"
-	"github.com/osapi-io/osapi-lab/internal/lab"
+	"github.com/osapi-io/osapi-mcp/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/command/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 )
 
 type LockPublicTestSuite struct {

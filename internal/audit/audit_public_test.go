@@ -29,8 +29,8 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osapi-io/osapi-lab/internal/audit"
-	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/audit"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 )
 
 type AuditPublicTestSuite struct {

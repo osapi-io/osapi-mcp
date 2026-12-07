@@ -30,8 +30,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
-	"github.com/osapi-io/osapi-lab/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/command"
 )
 
 // Lsof finds the process at the other end of a loopback connection with

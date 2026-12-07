@@ -25,7 +25,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/osapi-io/osapi-lab/internal/lab"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 )
 
 // IntSummaryInput selects the run of the integration suite to read.

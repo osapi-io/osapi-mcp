@@ -14,9 +14,10 @@ import (
 	reflect "reflect"
 	time "time"
 
-	caller "github.com/osapi-io/osapi-lab/internal/caller"
-	github "github.com/osapi-io/osapi-lab/internal/github"
-	lab "github.com/osapi-io/osapi-lab/internal/lab"
+	caller "github.com/osapi-io/osapi-mcp/internal/caller"
+	feedback "github.com/osapi-io/osapi-mcp/internal/feedback"
+	github "github.com/osapi-io/osapi-mcp/internal/github"
+	lab "github.com/osapi-io/osapi-mcp/internal/lab"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -171,6 +172,59 @@ func (m *MockIdentifier) WhoIs(ctx context.Context, remoteAddr string) (caller.C
 func (mr *MockIdentifierMockRecorder) WhoIs(ctx, remoteAddr any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WhoIs", reflect.TypeOf((*MockIdentifier)(nil).WhoIs), ctx, remoteAddr)
+}
+
+// MockFeedback is a mock of Feedback interface.
+type MockFeedback struct {
+	ctrl     *gomock.Controller
+	recorder *MockFeedbackMockRecorder
+	isgomock struct{}
+}
+
+// MockFeedbackMockRecorder is the mock recorder for MockFeedback.
+type MockFeedbackMockRecorder struct {
+	mock *MockFeedback
+}
+
+// NewMockFeedback creates a new mock instance.
+func NewMockFeedback(ctrl *gomock.Controller) *MockFeedback {
+	mock := &MockFeedback{ctrl: ctrl}
+	mock.recorder = &MockFeedbackMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFeedback) EXPECT() *MockFeedbackMockRecorder {
+	return m.recorder
+}
+
+// Add mocks base method.
+func (m *MockFeedback) Add(e feedback.Entry) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Add", e)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Add indicates an expected call of Add.
+func (mr *MockFeedbackMockRecorder) Add(e any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockFeedback)(nil).Add), e)
+}
+
+// List mocks base method.
+func (m *MockFeedback) List(limit int) (feedback.List, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "List", limit)
+	ret0, _ := ret[0].(feedback.List)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// List indicates an expected call of List.
+func (mr *MockFeedbackMockRecorder) List(limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockFeedback)(nil).List), limit)
 }
 
 // MockGitHub is a mock of GitHub interface.

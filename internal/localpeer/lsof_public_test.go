@@ -28,10 +28,10 @@ import (
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
-	"github.com/osapi-io/osapi-lab/internal/command"
-	"github.com/osapi-io/osapi-lab/internal/command/mocks"
-	"github.com/osapi-io/osapi-lab/internal/localpeer"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/command/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/localpeer"
 )
 
 type LsofPublicTestSuite struct {
@@ -51,7 +51,7 @@ func (s *LsofPublicTestSuite) SetupSubTest() {
 // both is the output of lsof for a connection between two processes of
 // this machine: the server on 8765, then the caller.
 const both = `p100
-cosapi-lab-mcp
+cosapi-mcp
 Lalice
 f9
 n127.0.0.1:8765->127.0.0.1:53445
@@ -92,7 +92,7 @@ func (s *LsofPublicTestSuite) TestWhoIs() {
 		{
 			name:    "a socket that only the server holds, such as a caller that closed",
 			addr:    "127.0.0.1:53445",
-			out:     "p100\ncosapi-lab-mcp\nLalice\nf9\nn127.0.0.1:8765->127.0.0.1:53445\n",
+			out:     "p100\ncosapi-mcp\nLalice\nf9\nn127.0.0.1:8765->127.0.0.1:53445\n",
 			wantErr: "local peer 127.0.0.1:53445: no process of this machine holds it",
 		},
 		{

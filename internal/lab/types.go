@@ -25,7 +25,7 @@ import (
 
 	"github.com/avfs/avfs"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/command"
 )
 
 // Lab reads the lab from a checkout of osapi-lab: its `.lab` directory, its

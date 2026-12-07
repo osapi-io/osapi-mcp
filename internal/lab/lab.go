@@ -31,8 +31,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
-	"github.com/osapi-io/osapi-lab/internal/pattern"
+	"github.com/osapi-io/osapi-mcp/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/pattern"
 )
 
 // HubHost is the Host of the hub in the SSH config that the client role

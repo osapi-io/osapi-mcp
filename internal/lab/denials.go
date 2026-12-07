@@ -28,7 +28,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osapi-io/osapi-lab/internal/pattern"
+	"github.com/osapi-io/osapi-mcp/internal/pattern"
 )
 
 // denialsScript prints the audit records of SELinux and AppArmor since the

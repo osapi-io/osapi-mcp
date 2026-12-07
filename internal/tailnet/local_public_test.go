@@ -32,8 +32,8 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
-	"github.com/osapi-io/osapi-lab/internal/tailnet"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tailnet"
 )
 
 type LocalPublicTestSuite struct {

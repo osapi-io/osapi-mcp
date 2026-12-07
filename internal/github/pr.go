@@ -30,8 +30,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
-	"github.com/osapi-io/osapi-lab/internal/pattern"
+	"github.com/osapi-io/osapi-mcp/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/pattern"
 )
 
 // The pass labels of the two reviews.

@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 )
 
 // Entry is one call of a tool.

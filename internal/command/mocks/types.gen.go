@@ -13,7 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	command "github.com/osapi-io/osapi-lab/internal/command"
+	command "github.com/osapi-io/osapi-mcp/internal/command"
 	gomock "go.uber.org/mock/gomock"
 )
 

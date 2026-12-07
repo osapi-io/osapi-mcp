@@ -28,7 +28,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/command"
 )
 
 type ExecPublicTestSuite struct {

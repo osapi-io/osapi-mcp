@@ -27,6 +27,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,10 +39,10 @@ import (
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
-	"github.com/osapi-io/osapi-lab/internal/audit"
-	"github.com/osapi-io/osapi-lab/internal/caller"
-	"github.com/osapi-io/osapi-lab/internal/server"
-	"github.com/osapi-io/osapi-lab/internal/server/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/audit"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/server"
+	"github.com/osapi-io/osapi-mcp/internal/server/mocks"
 )
 
 // now is the clock of each test.
@@ -90,13 +91,14 @@ func (w *auditWriter) entries() []audit.Entry {
 type serverSuite struct {
 	suite.Suite
 
-	lab     *mocks.MockLab
-	gh      *mocks.MockGitHub
-	tailnet *mocks.MockIdentifier
-	local   *mocks.MockIdentifier
-	audit   *auditWriter
-	http    *httptest.Server
-	session *mcp.ClientSession
+	lab      *mocks.MockLab
+	gh       *mocks.MockGitHub
+	feedback *mocks.MockFeedback
+	tailnet  *mocks.MockIdentifier
+	local    *mocks.MockIdentifier
+	audit    *auditWriter
+	http     *httptest.Server
+	session  *mcp.ClientSession
 }
 
 func (s *serverSuite) SetupSubTest() {
@@ -113,20 +115,22 @@ func (s *serverSuite) start(failAudit bool) {
 	ctrl := gomock.NewController(s.T())
 	s.lab = mocks.NewMockLab(ctrl)
 	s.gh = mocks.NewMockGitHub(ctrl)
+	s.feedback = mocks.NewMockFeedback(ctrl)
 	s.tailnet = mocks.NewMockIdentifier(ctrl)
 	s.local = mocks.NewMockIdentifier(ctrl)
 	s.local.EXPECT().WhoIs(gomock.Any(), gomock.Any()).Return(alice, nil).AnyTimes()
 	s.audit = &auditWriter{fail: failAudit}
 
 	srv := &server.Server{
-		Lab:     s.lab,
-		GitHub:  s.gh,
-		Tailnet: s.tailnet,
-		Local:   s.local,
-		Audit:   audit.New(s.audit),
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Version: "test",
-		Now:     func() time.Time { return now },
+		Lab:      s.lab,
+		GitHub:   s.gh,
+		Feedback: s.feedback,
+		Tailnet:  s.tailnet,
+		Local:    s.local,
+		Audit:    audit.New(s.audit),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version:  "test",
+		Now:      func() time.Time { return now },
 	}
 	s.http = httptest.NewServer(srv.Handler())
 
@@ -199,15 +203,23 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			check: func() {
 				res, err := s.session.ListTools(context.Background(), nil)
 				s.Require().NoError(err)
-				names := make([]string, 0, len(res.Tools))
+				// Each tool only reads, but feedback, which only adds a
+				// note: it says that it destroys nothing.
+				readOnly := map[string]bool{}
 				for _, t := range res.Tools {
-					names = append(names, t.Name)
-					s.True(t.Annotations.ReadOnlyHint)
+					readOnly[t.Name] = t.Annotations.ReadOnlyHint
+					if !t.Annotations.ReadOnlyHint {
+						s.Equal(new(false), t.Annotations.DestructiveHint)
+					}
 				}
-				s.ElementsMatch(
-					[]string{"lab_status", "int_summary", "denials", "pr_status"},
-					names,
-				)
+				s.Equal(map[string]bool{
+					"lab_status":    true,
+					"int_summary":   true,
+					"denials":       true,
+					"pr_status":     true,
+					"feedback":      false,
+					"feedback_list": true,
+				}, readOnly)
 			},
 		},
 		{
@@ -308,11 +320,12 @@ func (s *ServerPublicTestSuite) TestHandler() {
 // returns the answer.
 func (s *serverSuite) post(remoteAddr string) *httptest.ResponseRecorder {
 	srv := &server.Server{
-		Lab:     s.lab,
-		GitHub:  s.gh,
-		Tailnet: s.tailnet,
-		Local:   s.local,
-		Audit:   audit.New(s.audit),
+		Lab:      s.lab,
+		GitHub:   s.gh,
+		Feedback: s.feedback,
+		Tailnet:  s.tailnet,
+		Local:    s.local,
+		Audit:    audit.New(s.audit),
 		Logger: slog.New(
 			slog.NewTextHandler(io.Discard, nil),
 		),
@@ -342,4 +355,101 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req.Header.Set(t.header, t.value)
 
 	return http.DefaultTransport.RoundTrip(req)
+}
+
+// failListener fails each Accept, as a listener that its socket lost does.
+type failListener struct {
+	net.Listener
+}
+
+func (failListener) Accept() (net.Conn, error) {
+	return nil, errors.New("socket closed")
+}
+
+func (s *ServerPublicTestSuite) TestStart() {
+	tests := []struct {
+		name string
+		// listeners returns the listeners of the row, opened.
+		listeners func() []net.Listener
+		// stop ends ctx after the server answers, when set.
+		stop    bool
+		wantErr string
+		wantLog []string
+	}{
+		{
+			name: "each listener serves until ctx ends, then each closes",
+			listeners: func() []net.Listener {
+				return []net.Listener{s.listen(), s.listen()}
+			},
+			stop:    true,
+			wantLog: []string{`msg="osapi-mcp listens"`, "/mcp"},
+		},
+		{
+			name: "a listener that fails ends Start with its error",
+			listeners: func() []net.Listener {
+				return []net.Listener{s.listen(), failListener{Listener: s.listen()}}
+			},
+			wantErr: "serve: socket closed",
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			var logs bytes.Buffer
+			srv := &server.Server{
+				Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				Now:    time.Now,
+			}
+			listeners := tt.listeners()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			done := make(chan error, 1)
+			go func() { done <- srv.Start(ctx, listeners) }()
+			if tt.stop {
+				for _, ln := range listeners {
+					s.answers(ln)
+				}
+				cancel()
+			}
+
+			select {
+			case err := <-done:
+				if tt.wantErr != "" {
+					s.EqualError(err, tt.wantErr)
+				} else {
+					s.NoError(err)
+				}
+			case <-time.After(5 * time.Second):
+				s.Fail("Start did not end")
+			}
+			for _, want := range tt.wantLog {
+				s.Contains(logs.String(), want)
+			}
+			for _, ln := range listeners {
+				_, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second)
+				s.Error(err)
+			}
+		})
+	}
+}
+
+// listen returns a listener on a free port of loopback.
+func (s *ServerPublicTestSuite) listen() net.Listener {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	s.Require().NoError(err)
+
+	return ln
+}
+
+// answers waits until ln answers HTTP.
+func (s *ServerPublicTestSuite) answers(ln net.Listener) {
+	s.Eventually(func() bool {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/none")
+		if err != nil {
+			return false
+		}
+
+		return resp.Body.Close() == nil
+	}, 5*time.Second, 10*time.Millisecond)
 }

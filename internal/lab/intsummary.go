@@ -28,7 +28,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osapi-io/osapi-lab/internal/pattern"
+	"github.com/osapi-io/osapi-mcp/internal/pattern"
 )
 
 // defaultClients are the clients that `just int` runs the suite through.
