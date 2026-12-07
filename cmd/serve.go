@@ -138,12 +138,22 @@ func serve(
 	// Loopback is for the agents that run on this machine. The tailnet
 	// addresses are for each other machine. No other address listens.
 	addrs = append(addrs, netip.AddrFrom4([4]byte{127, 0, 0, 1}))
-	errs := make(chan error, len(addrs))
+	// Each address listens before any serves: when one cannot listen, the
+	// server closes the others and serves none.
+	listeners := make([]net.Listener, 0, len(addrs))
 	for _, addr := range addrs {
 		ln, err := listen("tcp", netip.AddrPortFrom(addr, uint16(cfg.Server.Port)).String())
 		if err != nil {
+			for _, open := range listeners {
+				_ = open.Close()
+			}
+
 			return fmt.Errorf("listen: %w", err)
 		}
+		listeners = append(listeners, ln)
+	}
+	errs := make(chan error, len(listeners))
+	for _, ln := range listeners {
 		logger.Info(
 			"osapi-mcp listens",
 			"url",

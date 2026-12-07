@@ -213,10 +213,10 @@ func (mr *MockFeedbackMockRecorder) Add(e any) *gomock.Call {
 }
 
 // List mocks base method.
-func (m *MockFeedback) List(limit int) ([]feedback.Entry, error) {
+func (m *MockFeedback) List(limit int) (feedback.List, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", limit)
-	ret0, _ := ret[0].([]feedback.Entry)
+	ret0, _ := ret[0].(feedback.List)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

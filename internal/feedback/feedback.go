@@ -56,17 +56,35 @@ type Entry struct {
 	Cost string `json:"cost,omitempty"`
 }
 
+// DefaultMaxBytes is the most bytes of the file of a Store that sets no
+// MaxBytes: about 1300 notes of the largest size.
+const DefaultMaxBytes = 10 << 20
+
 // Store keeps each entry as one line of JSON in a file. It is safe for
 // each goroutine.
 type Store struct {
 	FS   avfs.VFS
 	Path string
+	// MaxBytes is the most bytes of the file. Add refuses a note that goes
+	// over it, so a caller in a loop cannot fill the disk. 0 is
+	// DefaultMaxBytes.
+	MaxBytes int64
 
 	mu sync.Mutex
 }
 
+// List is what List gives.
+type List struct {
+	// Entries are the notes, the newest first.
+	Entries []Entry
+	// Skipped is the number of lines that are not a note, such as a line
+	// that a crash cut. List reads past them.
+	Skipped int
+}
+
 // Add appends the entry to the file, and makes the file when it does not
-// exist.
+// exist. When the last line of the file has no end, such as after a crash,
+// the entry starts on a new line.
 func (s *Store) Add(e Entry) error {
 	// An Entry has only strings, an int and a time, which always marshal.
 	line, _ := json.Marshal(e) //nolint:errcheck
@@ -77,11 +95,11 @@ func (s *Store) Add(e Entry) error {
 	if err := s.FS.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
 		return fmt.Errorf("write feedback: %w", err)
 	}
-	f, err := s.FS.OpenFile(s.Path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := s.FS.OpenFile(s.Path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return fmt.Errorf("write feedback: %w", err)
 	}
-	_, werr := f.Write(line)
+	werr := s.append(f, line)
 	cerr := f.Close()
 	if err := errors.Join(werr, cerr); err != nil {
 		return fmt.Errorf("write feedback: %w", err)
@@ -90,34 +108,74 @@ func (s *Store) Add(e Entry) error {
 	return nil
 }
 
+// append writes line at the end of f, after a newline when the file does
+// not end with one, if the file has room for it.
+func (s *Store) append(
+	f avfs.File,
+	line []byte,
+) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	size := info.Size()
+	if size > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, size-1); err != nil {
+			return err
+		}
+		if last[0] != '\n' {
+			line = append([]byte{'\n'}, line...)
+		}
+	}
+	maxBytes := s.MaxBytes
+	if maxBytes == 0 {
+		maxBytes = DefaultMaxBytes
+	}
+	if size+int64(len(line)) > maxBytes {
+		return fmt.Errorf(
+			"the file has %d bytes, and a note may not take it over %d: the owner empties it",
+			size,
+			maxBytes,
+		)
+	}
+	_, err = f.Write(line)
+
+	return err
+}
+
 // List returns the last limit entries, the newest first. A store with no
-// file has no entries.
-func (s *Store) List(limit int) ([]Entry, error) {
+// file has no entries. A blank line is not a note. A line that is not a
+// note counts in Skipped, and List reads on.
+func (s *Store) List(limit int) (List, error) {
 	s.mu.Lock()
 	data, err := s.FS.ReadFile(s.Path)
 	s.mu.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
-		return []Entry{}, nil
+		return List{Entries: []Entry{}}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read feedback: %w", err)
+		return List{}, fmt.Errorf("read feedback: %w", err)
 	}
 
-	entries := []Entry{}
-	n := 0
+	out := List{Entries: []Entry{}}
 	for line := range strings.Lines(string(data)) {
-		n++
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
 		var e Entry
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			return nil, fmt.Errorf("read feedback: line %d: %w", n, err)
+			out.Skipped++
+
+			continue
 		}
-		entries = append(entries, e)
+		out.Entries = append(out.Entries, e)
 	}
 
-	slices.Reverse(entries)
-	if len(entries) > limit {
-		entries = entries[:limit]
+	slices.Reverse(out.Entries)
+	if len(out.Entries) > limit {
+		out.Entries = out.Entries[:limit]
 	}
 
-	return entries, nil
+	return out, nil
 }

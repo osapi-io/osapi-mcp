@@ -21,7 +21,10 @@
 package feedback_test
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -75,9 +78,16 @@ func failOn(fn avfs.FnVFS) avfs.VFS {
 }
 
 func (s *FeedbackPublicTestSuite) TestAdd() {
+	// size is the bytes of one entry, with its newline.
+	size := int64(len(s.line(entry(1))))
+
 	tests := []struct {
-		name    string
-		fs      avfs.VFS
+		name     string
+		fs       avfs.VFS
+		maxBytes int64
+		// before is the content of the file before the adds; nil is no
+		// file.
+		before  []byte
 		adds    []feedback.Entry
 		want    []feedback.Entry
 		wantErr string
@@ -89,6 +99,31 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 			want: []feedback.Entry{entry(2), entry(1)},
 		},
 		{
+			name:   "an entry after a line that a crash cut starts on a new line",
+			fs:     memfs.New(),
+			before: []byte(`{"time":"2026-12-06T18:0`),
+			adds:   []feedback.Entry{entry(1)},
+			want:   []feedback.Entry{entry(1)},
+		},
+		{
+			name:     "an entry that fits the cap to the byte",
+			fs:       memfs.New(),
+			maxBytes: 2 * size,
+			adds:     []feedback.Entry{entry(1), entry(2)},
+			want:     []feedback.Entry{entry(2), entry(1)},
+		},
+		{
+			name:     "an entry that goes over the cap",
+			fs:       memfs.New(),
+			maxBytes: 2*size - 1,
+			adds:     []feedback.Entry{entry(1), entry(2)},
+			wantErr: fmt.Sprintf(
+				"write feedback: the file has %d bytes, and a note may not take it over %d: the owner empties it",
+				size,
+				2*size-1,
+			),
+		},
+		{
 			name:    "a directory that cannot be made",
 			fs:      failOn(avfs.FnMkdirAll),
 			adds:    []feedback.Entry{entry(1)},
@@ -97,6 +132,19 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 		{
 			name:    "a file that cannot be opened",
 			fs:      failOn(avfs.FnOpenFile),
+			adds:    []feedback.Entry{entry(1)},
+			wantErr: "write feedback: disk full",
+		},
+		{
+			name:    "a file whose size cannot be read",
+			fs:      failOn(avfs.FnFileStat),
+			adds:    []feedback.Entry{entry(1)},
+			wantErr: "write feedback: disk full",
+		},
+		{
+			name:    "a file whose last byte cannot be read",
+			fs:      failOn(avfs.FnFileReadAt),
+			before:  []byte("x"),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
@@ -116,7 +164,11 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			store := &feedback.Store{FS: tt.fs, Path: path}
+			if tt.before != nil {
+				s.Require().NoError(tt.fs.MkdirAll(filepath.Dir(path), 0o700))
+				s.Require().NoError(tt.fs.WriteFile(path, tt.before, 0o600))
+			}
+			store := &feedback.Store{FS: tt.fs, Path: path, MaxBytes: tt.maxBytes}
 
 			var err error
 			for _, e := range tt.adds {
@@ -131,19 +183,21 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 			s.NoError(err)
 			got, err := store.List(10)
 			s.NoError(err)
-			s.Equal(tt.want, got)
+			s.Equal(tt.want, got.Entries)
 		})
 	}
 }
 
 func (s *FeedbackPublicTestSuite) TestList() {
 	tests := []struct {
-		name    string
-		fs      avfs.VFS
-		setup   func(store *feedback.Store) error
-		limit   int
-		want    []feedback.Entry
-		wantErr string
+		name string
+		fs   avfs.VFS
+		// data is the content of the file; nil is no file.
+		data        []byte
+		limit       int
+		want        []feedback.Entry
+		wantSkipped int
+		wantErr     string
 	}{
 		{
 			name:  "no file is no entries",
@@ -152,30 +206,29 @@ func (s *FeedbackPublicTestSuite) TestList() {
 			want:  []feedback.Entry{},
 		},
 		{
-			name: "the last entries up to the limit, the newest first",
-			fs:   memfs.New(),
-			setup: func(store *feedback.Store) error {
-				return errors.Join(store.Add(entry(1)), store.Add(entry(2)), store.Add(entry(3)))
-			},
+			name:  "the last entries up to the limit, the newest first",
+			fs:    memfs.New(),
+			data:  s.lines(entry(1), entry(2), entry(3)),
 			limit: 2,
 			want:  []feedback.Entry{entry(3), entry(2)},
 		},
 		{
-			name: "a line that is not an entry names its line",
+			name:  "a blank line is not a note, and does not count",
+			fs:    memfs.New(),
+			data:  append(append(s.lines(entry(1)), "\n  \n"...), s.lines(entry(2))...),
+			limit: 10,
+			want:  []feedback.Entry{entry(2), entry(1)},
+		},
+		{
+			name: "a line that a crash cut counts as skipped, and the notes after it stay",
 			fs:   memfs.New(),
-			setup: func(store *feedback.Store) error {
-				if err := store.Add(entry(1)); err != nil {
-					return err
-				}
-				data, err := store.FS.ReadFile(path)
-				if err != nil {
-					return err
-				}
-
-				return store.FS.WriteFile(path, append(data, "not json\n"...), 0o600)
-			},
-			limit:   10,
-			wantErr: "read feedback: line 2: invalid character 'o' in literal null (expecting 'u')",
+			data: append(
+				append(s.lines(entry(1)), `{"time":"2026-12-06T18:0`+"\n"...),
+				s.lines(entry(2))...,
+			),
+			limit:       10,
+			want:        []feedback.Entry{entry(2), entry(1)},
+			wantSkipped: 1,
 		},
 		{
 			name:    "a file that cannot be read",
@@ -187,10 +240,11 @@ func (s *FeedbackPublicTestSuite) TestList() {
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			store := &feedback.Store{FS: tt.fs, Path: path}
-			if tt.setup != nil {
-				s.Require().NoError(tt.setup(store))
+			if tt.data != nil {
+				s.Require().NoError(tt.fs.MkdirAll(filepath.Dir(path), 0o700))
+				s.Require().NoError(tt.fs.WriteFile(path, tt.data, 0o600))
 			}
+			store := &feedback.Store{FS: tt.fs, Path: path}
 
 			got, err := store.List(tt.limit)
 
@@ -200,7 +254,26 @@ func (s *FeedbackPublicTestSuite) TestList() {
 				return
 			}
 			s.NoError(err)
-			s.Equal(tt.want, got)
+			s.Equal(tt.want, got.Entries)
+			s.Equal(tt.wantSkipped, got.Skipped)
 		})
 	}
+}
+
+// line returns an entry as the store writes it, with its newline.
+func (s *FeedbackPublicTestSuite) line(e feedback.Entry) []byte {
+	data, err := json.Marshal(e)
+	s.Require().NoError(err)
+
+	return append(data, '\n')
+}
+
+// lines returns entries as the store writes them.
+func (s *FeedbackPublicTestSuite) lines(entries ...feedback.Entry) []byte {
+	out := make([]byte, 0, len(entries)*512)
+	for _, e := range entries {
+		out = append(out, s.line(e)...)
+	}
+
+	return out
 }

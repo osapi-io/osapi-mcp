@@ -132,14 +132,16 @@ func (s *FeedbackPublicTestSuite) TestFeedbackList() {
 		args      map[string]any
 		wantLimit int
 		entries   []feedback.Entry
+		skipped   int
 		err       error
 		wantErr   string
 	}{
 		{
-			name:      "50 notes when the caller gives no limit",
+			name:      "50 notes when the caller gives no limit, and the lines that are not a note",
 			args:      map[string]any{},
 			wantLimit: 50,
 			entries:   []feedback.Entry{note},
+			skipped:   2,
 		},
 		{
 			name:      "the limit that the caller gives",
@@ -169,7 +171,9 @@ func (s *FeedbackPublicTestSuite) TestFeedbackList() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			if tt.wantLimit != 0 {
-				s.feedback.EXPECT().List(tt.wantLimit).Return(tt.entries, tt.err)
+				s.feedback.EXPECT().
+					List(tt.wantLimit).
+					Return(feedback.List{Entries: tt.entries, Skipped: tt.skipped}, tt.err)
 			}
 
 			res, out := s.call("feedback_list", tt.args)
@@ -181,7 +185,7 @@ func (s *FeedbackPublicTestSuite) TestFeedbackList() {
 				return
 			}
 			s.False(res.IsError)
-			s.JSONEq(s.jsonOf(map[string]any{"entries": tt.entries}), out)
+			s.JSONEq(s.jsonOf(map[string]any{"entries": tt.entries, "skipped": tt.skipped}), out)
 		})
 	}
 }

@@ -60,7 +60,7 @@ type Identifier interface {
 // Feedback keeps what the agents say would help them.
 type Feedback interface {
 	Add(e feedback.Entry) error
-	List(limit int) ([]feedback.Entry, error)
+	List(limit int) (feedback.List, error)
 }
 
 // GitHub reads the pull requests of the owner.

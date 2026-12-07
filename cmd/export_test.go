@@ -83,3 +83,6 @@ func NewFlags() *pflag.FlagSet {
 
 	return flags
 }
+
+// NewTailnet is the default of newTailnet, before a test replaces it.
+var NewTailnet = newTailnet

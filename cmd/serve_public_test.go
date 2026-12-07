@@ -36,6 +36,7 @@ import (
 
 	"github.com/osapi-io/osapi-mcp/cmd"
 	"github.com/osapi-io/osapi-mcp/cmd/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/tailnet"
 )
 
 type ServePublicTestSuite struct {
@@ -61,6 +62,8 @@ func (failListener) Accept() (net.Conn, error) {
 func (s *ServePublicTestSuite) TestServe() {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+	// first is the listener that the row of a failed second listen opened.
+	var first net.Listener
 
 	tests := []struct {
 		name string
@@ -77,6 +80,8 @@ func (s *ServePublicTestSuite) TestServe() {
 		wantAddr []string
 		wantLog  []string
 		wantErr  string
+		// check, when set, runs after the command.
+		check func()
 	}{
 		{
 			name:     "it listens on each tailnet address and on loopback, until its context ends",
@@ -132,6 +137,25 @@ func (s *ServePublicTestSuite) TestServe() {
 			wantErr: "listen: address in use",
 		},
 		{
+			name:  "a second address that cannot listen closes the first",
+			args:  func(dir string) []string { return []string{"--lab-dir", dir} },
+			addrs: []netip.Addr{tailnetAddr},
+			listen: func(address string) (net.Listener, error) {
+				if address == "127.0.0.1:8765" {
+					return nil, errors.New("address in use")
+				}
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				first = ln
+
+				return ln, err
+			},
+			wantErr: "listen: address in use",
+			check: func() {
+				_, err := first.Accept()
+				s.ErrorIs(err, net.ErrClosed)
+			},
+		},
+		{
 			name: "a listener that fails",
 			ctx:  context.Background(),
 			args: func(dir string) []string { return []string{"--lab-dir", dir} },
@@ -180,6 +204,9 @@ func (s *ServePublicTestSuite) TestServe() {
 			if tt.wantErr != "" {
 				s.Equal(1, code)
 				s.Contains(errOut.String(), "Error: "+strings.ReplaceAll(tt.wantErr, "<dir>", dir))
+				if tt.check != nil {
+					tt.check()
+				}
 
 				return
 			}
@@ -188,6 +215,20 @@ func (s *ServePublicTestSuite) TestServe() {
 			for _, want := range tt.wantLog {
 				s.Contains(errOut.String(), want)
 			}
+		})
+	}
+}
+
+func (s *ServePublicTestSuite) TestNewTailnet() {
+	tests := []struct {
+		name string
+	}{
+		{name: "the default is the local API of Tailscale of this machine"},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.IsType(&tailnet.Local{}, cmd.NewTailnet())
 		})
 	}
 }
