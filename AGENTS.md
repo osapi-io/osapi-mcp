@@ -28,31 +28,18 @@ The symptom is a check that fails here but passes in CI, on a file that nobody
 changed. If this occurs, find the version that ran. Do this before you accept
 the failure as real.
 
-## Before you write a collector
+## Keep the lab safe
 
-Read [docs/methodology.md](docs/methodology.md) before you write or change a
-collector. These parts of it are mandatory:
+The tools of this server run on the real machines of the
+[osapi lab](https://github.com/osapi-io/osapi-lab). Do not add a tool that runs
+`teardown` or changes a security setting of the lab, such as its firewall or its
+sudo rules, unless an owner approves each call of it. The
+[design page](https://github.com/osapi-io/specs/blob/main/components/osapi-mcp/server.md#the-tools)
+has the approval. A test of a tool uses mocks. It does not use the lab.
 
-- The decision order for backing libraries.
-- The three-tier ladder for field names.
-- The rule to compare with Ohai's data sources.
-
-A reviewer returns a collector that does not follow them.
-
-## Skills
-
-The skills of gohai are in the binary, under `internal/skills/resources/`.
-`gohai skill list` lists them, `gohai skill get --name <skill>` prints one, and
-`gohai skill install` writes them into a repository for Claude Code or Codex,
-with the gohai section of `AGENTS.md`, from `internal/skills/section.md`. Each
-skill sends the agent to the commands of the binary, such as
-`gohai extension spec get --json`. Do not copy the output of a command into a
-skill.
-
-| Skill                                                                       | Use it to                                                         |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [gohai](internal/skills/resources/gohai/SKILL.md)                           | Read the facts of a host, and validate them                       |
-| [write-an-extension](internal/skills/resources/write-an-extension/SKILL.md) | Write a collector outside gohai, test it, and build gohai with it |
+No committed file holds a hostname, a tailnet address or a home path of the lab.
+Use invented values in tests and docs, such as `example.com`, `alice` and
+`100.64.0.1`.
 
 ## Where the rules come from
 
