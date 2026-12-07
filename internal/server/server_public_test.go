@@ -428,7 +428,7 @@ func (s *ServerPublicTestSuite) TestStart() {
 			}
 			for _, ln := range listeners {
 				_, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second)
-				s.Error(err, "the listener closes")
+				s.Error(err)
 			}
 		})
 	}
