@@ -89,9 +89,9 @@ Examples:
   tool run --mode fast
 
 Flags:
-  -h, --help          help for run
-      --mode string   the mode (default "fast")
-  -p, --pretty        pretty output
+  -h, --help[=true|false]     help for run
+      --mode string           the mode (default "fast")
+  -p, --pretty[=true|false]   pretty output
 `
 
 func (s *HelpPublicTestSuite) TestApplyHelp() {
@@ -120,7 +120,7 @@ func (s *HelpPublicTestSuite) TestApplyHelp() {
 				s.Contains(out, heading+"Usage:"+reset)
 				s.Contains(out, heading+"Examples:"+reset)
 				s.Contains(out, heading+"Flags:"+reset)
-				s.Contains(out, "  "+bold+"-p"+reset+", "+bold+"--pretty"+reset)
+				s.Contains(out, "  "+bold+"-p"+reset+", "+bold+"--pretty"+reset+"[=true|false]")
 				s.Contains(out, faint+`(default "fast")`+reset)
 			},
 		},
@@ -226,6 +226,7 @@ func (s *HelpPublicTestSuite) TestHelp() {
 
 func (s *HelpPublicTestSuite) TestFlags() {
 	usages := "  -p, --pretty        pretty output\n" +
+		"  -v, --verbose[=true|false]   verbose output\n" +
 		"      --mode string   the mode (default \"fast\")\n" +
 		"                      a line with no flag\n" +
 		"      --solo"
@@ -241,6 +242,7 @@ func (s *HelpPublicTestSuite) TestFlags() {
 			validateFunc: func(got string) {
 				s.Equal(
 					"  "+bold+"-p"+reset+", "+bold+"--pretty"+reset+"        pretty output\n"+
+						"  "+bold+"-v"+reset+", "+bold+"--verbose"+reset+"[=true|false]   verbose output\n"+
 						"      "+bold+"--mode"+reset+" string   the mode "+faint+"(default \"fast\")"+reset+"\n"+
 						"                      a line with no flag\n"+
 						"      "+bold+"--solo"+reset,
