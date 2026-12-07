@@ -146,8 +146,9 @@ func Flags(
 	return strings.Join(lines, "\n")
 }
 
-// flagLine styles one line of flag usages, such as "  -p, --pretty   pretty
-// output (default true)". A line that does not start with a flag, such as
+// flagLine styles one line of flag usages, such as "  -p, --pretty[=true|false]
+// pretty output (default true)". The name ends at a space, at "=" or at the
+// "[" of an optional value. A line that does not start with a flag, such as
 // the rest of a long usage, stays as it is.
 func flagLine(
 	w io.Writer,
@@ -164,7 +165,7 @@ func flagLine(
 		return l
 	}
 
-	end := strings.IndexAny(body, " =")
+	end := strings.IndexAny(body, " =[")
 	if end < 0 {
 		end = len(body)
 	}
