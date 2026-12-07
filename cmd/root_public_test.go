@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osapi-io/osapi-mcp/cmd"
+	"github.com/osapi-io/osapi-mcp/internal/cli"
 )
 
 type RootPublicTestSuite struct {
@@ -125,10 +126,55 @@ func (s *RootPublicTestSuite) TestExecute() {
 			args: []string{"teardown"},
 			validateFunc: func(code int, _, errOut string) {
 				s.Equal(1, code)
-				s.Equal("Error: unknown command \"teardown\" for \"osapi-mcp\"\n", errOut)
+				s.Equal(
+					"error: unknown command \"teardown\" for \"osapi-mcp\"\n"+
+						"Run 'osapi-mcp --help' for usage.\n",
+					errOut,
+				)
+			},
+		},
+		{
+			name: "the help of the root has the banner",
+			args: []string{"--help"},
+			validateFunc: func(code int, out, _ string) {
+				s.Zero(code)
+				s.Contains(out, cli.Banner(&bytes.Buffer{}))
+			},
+		},
+		{
+			name: "the help of serve has no banner",
+			args: []string{"serve", "--help"},
+			validateFunc: func(code int, out, _ string) {
+				s.Zero(code)
+				s.NotContains(out, cli.Banner(&bytes.Buffer{}))
+				s.Contains(out, "--lab-dir")
+				s.Contains(out, "--debug")
 			},
 		},
 	}
 
 	runExecute(&s.Suite, tests)
+}
+
+func (s *RootPublicTestSuite) TestNewLogger() {
+	tests := []struct {
+		name      string
+		debug     bool
+		wantDebug bool
+	}{
+		{name: "info level by default", debug: false, wantDebug: false},
+		{name: "debug level with --debug", debug: true, wantDebug: true},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			var buf bytes.Buffer
+			logger := cmd.NewLogger(&buf, tt.debug)
+			logger.Debug("a debug line")
+			logger.Info("an info line")
+
+			s.Contains(buf.String(), "an info line")
+			s.Equal(tt.wantDebug, strings.Contains(buf.String(), "a debug line"))
+		})
+	}
 }

@@ -28,8 +28,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"time"
@@ -93,6 +95,39 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle(Path, s.identify(mcpHandler))
 
 	return mux
+}
+
+// ShutdownTimeout is how long the calls that run get to end after the
+// context of Start ends.
+const ShutdownTimeout = 10 * time.Second
+
+// Start serves the MCP server on each listener until ctx ends, then gives
+// the calls that run ShutdownTimeout to end, and closes the listeners. A
+// listener that fails ends Start with its error.
+func (s *Server) Start(
+	ctx context.Context,
+	listeners []net.Listener,
+) error {
+	httpServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+
+	errs := make(chan error, len(listeners))
+	for _, ln := range listeners {
+		s.Logger.Info("osapi-mcp listens", "url", fmt.Sprintf("http://%s%s", ln.Addr(), Path))
+		go func() { errs <- httpServer.Serve(ln) }()
+	}
+
+	var serveErr error
+	select {
+	case <-ctx.Done():
+	case err := <-errs:
+		serveErr = fmt.Errorf("serve: %w", err)
+	}
+
+	// ctx ended. The shutdown gets its own time to end the calls that run.
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
+	defer cancel()
+
+	return errors.Join(serveErr, httpServer.Shutdown(shutdown))
 }
 
 // instructions tells a client what the server is for.

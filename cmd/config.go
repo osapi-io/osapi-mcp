@@ -34,6 +34,8 @@ const EnvPrefix = "OSAPI_MCP"
 
 // Config is the config of serve.
 type Config struct {
+	// Debug logs at debug level.
+	Debug    bool         `mapstructure:"debug"`
 	Lab      LabConfig    `mapstructure:"lab"`
 	Server   ServerConfig `mapstructure:"server"`
 	GitHub   GitHubConfig `mapstructure:"github"`
@@ -107,9 +109,9 @@ var settings = []setting{
 	},
 }
 
-// addFlags adds a flag for each setting, and the flag of the config file.
+// addFlags adds a flag for each setting of serve. The root command has the
+// flags --debug and --config.
 func addFlags(flags *pflag.FlagSet) {
-	flags.StringP("config", "f", "", "a YAML config file")
 	for _, s := range settings {
 		switch v := s.value.(type) {
 		case int:
@@ -121,7 +123,8 @@ func addFlags(flags *pflag.FlagSet) {
 }
 
 // loadConfig reads the config from the flags, the environment, the file
-// that --config names, and the defaults.
+// that --config names, and the defaults. flags has the flags of serve and
+// the persistent flags of the root command.
 func loadConfig(flags *pflag.FlagSet) (Config, error) {
 	v := viper.New()
 	v.SetEnvPrefix(EnvPrefix)
@@ -132,6 +135,8 @@ func loadConfig(flags *pflag.FlagSet) (Config, error) {
 		// The flag exists: addFlags added it.
 		_ = v.BindPFlag(s.key, flags.Lookup(s.flag)) //nolint:errcheck
 	}
+	// The flag exists: the root command added it.
+	_ = v.BindPFlag("debug", flags.Lookup("debug")) //nolint:errcheck
 
 	if file := flags.Lookup("config").Value.String(); file != "" {
 		v.SetConfigFile(file)

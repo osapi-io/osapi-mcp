@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source srcset="asset/logo-dark.svg" media="(prefers-color-scheme: dark)">
+    <source srcset="asset/logo-light.svg" media="(prefers-color-scheme: light)">
+    <img src="asset/logo-dark.svg" alt="osapi-mcp" width="250">
+  </picture>
+</p>
+
 <p align="center">An MCP server with typed tools for the osapi lab, for agents.</p>
 
 <p align="center">
@@ -24,11 +32,29 @@ each call of a tool.
 curl -fsSL https://github.com/osapi-io/osapi-mcp/raw/main/install.sh | bash
 ```
 
-Or with Go:
+The script installs to `~/.local/bin`, or to `/usr/local/bin` as root. It
+verifies the SHA-256 checksums. To change the directory, set
+`OSAPI_MCP_INSTALL_DIR=/some/path`. To install one version, set
+`OSAPI_MCP_VERSION=0.1.0`.
+
+<details>
+<summary>Other install methods</summary>
+
+### Go install
 
 ```bash
 go install github.com/osapi-io/osapi-mcp@latest
 ```
+
+### Build from source
+
+```bash
+git clone https://github.com/osapi-io/osapi-mcp.git
+cd osapi-mcp
+go build -o osapi-mcp .
+```
+
+</details>
 
 In the lab, `just mcp` installs it at the version that the lab pins, and runs it
 under launchd.
@@ -65,8 +91,10 @@ claude mcp add --transport http osapi-lab http://127.0.0.1:8765/mcp
 claude mcp add --transport http osapi-lab http://<driver>.<tailnet>.ts.net:8765/mcp
 ```
 
-A flag of `serve` sets a key first, then its `OSAPI_MCP_` environment variable,
-then the YAML file of `--config`, then the default:
+`--debug` (`-d`) logs at the debug level, and `--config` (`-f`) names a YAML
+file. Each command has both flags. A flag of `serve` sets a key first, then its
+`OSAPI_MCP_` environment variable, then the YAML file of `--config`, then the
+default:
 
 ```yaml
 lab:
@@ -96,6 +124,17 @@ The
 [design page](https://github.com/osapi-io/specs/blob/main/components/osapi-mcp/server.md)
 tells where the server runs, who may call it, the config, and what each tool
 reads.
+
+## 🔗 Related works
+
+- [osapi-lab](https://github.com/osapi-io/osapi-lab). The lab that the tools
+  read. Its `just mcp` installs osapi-mcp and runs it as a launchd agent.
+- [osapi](https://github.com/osapi-io/osapi). The system that the lab tests. Its
+  `osapi mcp serve` (osapi-io/osapi#2019) can use this server later.
+- [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk). The server, the
+  schemas of the tools and the streamable HTTP transport.
+- [Tailscale](https://tailscale.com). The local API of Tailscale names each
+  caller from a different machine.
 
 ## 🤝 Contributing
 

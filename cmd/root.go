@@ -26,14 +26,19 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
+	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/osapi-io/osapi-mcp/internal/cli"
 )
 
 // Execute runs the osapi-mcp CLI with args, the words after the name of the
 // binary, and returns the exit code: 0, or 1 after it prints the error to
 // errOut. main.go gives it the arguments and the streams of the process,
-// and a ctx that a signal cancels.
+// and a ctx that a signal cancels. A stream takes color when it is a
+// terminal and NO_COLOR is unset.
 func Execute(
 	ctx context.Context,
 	args []string,
@@ -41,13 +46,15 @@ func Execute(
 	out io.Writer,
 	errOut io.Writer,
 ) int {
+	out = cli.Colored(out, colorFor(out, os.Getenv, terminal))
+	errOut = cli.Colored(errOut, colorFor(errOut, os.Getenv, terminal))
 	cmd := newRootCommand()
 	cmd.SetArgs(args)
 	cmd.SetIn(in)
 	cmd.SetOut(out)
 	cmd.SetErr(errOut)
-	if err := cmd.ExecuteContext(ctx); err != nil {
-		_, _ = fmt.Fprintf(errOut, "Error: %v\n", err)
+	if c, err := cmd.ExecuteContextC(ctx); err != nil {
+		cli.PrintError(errOut, c, err)
 
 		return 1
 	}
@@ -69,8 +76,40 @@ func newRootCommand() *cobra.Command {
 		},
 	}
 
+	cmd.PersistentFlags().BoolP("debug", "d", false, "Enable or disable debug mode")
+	cmd.PersistentFlags().StringP("config", "f", "", "Path to a YAML config file")
+
+	cli.ApplyHelp(cmd)
+	defaultHelp := cmd.HelpFunc()
+	cmd.SetHelpFunc(func(
+		c *cobra.Command,
+		args []string,
+	) {
+		if c == cmd {
+			out := c.OutOrStdout()
+			_, _ = fmt.Fprintln(out)
+			_, _ = fmt.Fprint(out, cli.Banner(out))
+			_, _ = fmt.Fprintln(out)
+		}
+		defaultHelp(c, args)
+	})
+
 	cmd.AddCommand(newServeCommand())
 	cmd.AddCommand(newVersionCommand())
 
 	return cmd
+}
+
+// newLogger returns the logger of the process: text to w, at debug level
+// with --debug, else at info level.
+func newLogger(
+	w io.Writer,
+	debug bool,
+) *slog.Logger {
+	level := slog.LevelInfo
+	if debug {
+		level = slog.LevelDebug
+	}
+
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: level}))
 }

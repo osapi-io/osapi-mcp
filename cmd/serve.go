@@ -22,11 +22,9 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -52,9 +50,6 @@ var (
 	getwd      = os.Getwd
 )
 
-// shutdownTimeout is how long the calls that run get to end after a signal.
-const shutdownTimeout = 10 * time.Second
-
 func newServeCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -74,7 +69,7 @@ func newServeCommand() *cobra.Command {
 				return err
 			}
 
-			return serve(c.Context(), cfg, slog.New(slog.NewTextHandler(c.ErrOrStderr(), nil)))
+			return serve(c.Context(), cfg, newLogger(c.ErrOrStderr(), cfg.Debug))
 		},
 	}
 	addFlags(cmd.Flags())
@@ -133,13 +128,11 @@ func serve(
 		Version:  buildVersion().GitVersion,
 		Now:      time.Now,
 	}
-	httpServer := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-
 	// Loopback is for the agents that run on this machine. The tailnet
 	// addresses are for each other machine. No other address listens.
 	addrs = append(addrs, netip.AddrFrom4([4]byte{127, 0, 0, 1}))
 	// Each address listens before any serves: when one cannot listen, the
-	// server closes the others and serves none.
+	// others close and none serves.
 	listeners := make([]net.Listener, 0, len(addrs))
 	for _, addr := range addrs {
 		ln, err := listen("tcp", netip.AddrPortFrom(addr, uint16(cfg.Server.Port)).String())
@@ -152,29 +145,7 @@ func serve(
 		}
 		listeners = append(listeners, ln)
 	}
-	errs := make(chan error, len(listeners))
-	for _, ln := range listeners {
-		logger.Info(
-			"osapi-mcp listens",
-			"url",
-			fmt.Sprintf("http://%s%s", ln.Addr(), server.Path),
-			"lab",
-			dir,
-		)
-		go func() { errs <- httpServer.Serve(ln) }()
-	}
+	logger.Info("osapi-mcp reads the lab", "lab", dir)
 
-	var serveErr error
-	select {
-	case <-ctx.Done():
-	case err := <-errs:
-		serveErr = fmt.Errorf("serve: %w", err)
-	}
-
-	// The signal canceled ctx. The shutdown gets its own time to end the
-	// calls that run.
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-	defer cancel()
-
-	return errors.Join(serveErr, httpServer.Shutdown(shutdown))
+	return srv.Start(ctx, listeners)
 }

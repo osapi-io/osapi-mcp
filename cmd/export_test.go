@@ -76,9 +76,11 @@ func SetGetwd(fn func() (string, error)) func() {
 	return func() { getwd = old }
 }
 
-// NewFlags returns the flags of serve, unparsed.
+// NewFlags returns the flags of serve and the persistent flags of the root
+// command, unparsed.
 func NewFlags() *pflag.FlagSet {
 	flags := pflag.NewFlagSet("serve", pflag.ContinueOnError)
+	flags.AddFlagSet(newRootCommand().PersistentFlags())
 	addFlags(flags)
 
 	return flags
@@ -86,3 +88,13 @@ func NewFlags() *pflag.FlagSet {
 
 // NewTailnet is the default of newTailnet, before a test replaces it.
 var NewTailnet = newTailnet
+
+// ColorFor is colorFor, whose rules for NO_COLOR and TERM are its own
+// contract.
+var ColorFor = colorFor
+
+// Terminal is terminal, which tells a terminal file from any other writer.
+var Terminal = terminal
+
+// NewLogger is newLogger, whose level follows --debug.
+var NewLogger = newLogger

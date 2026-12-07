@@ -292,8 +292,8 @@ maybe_symlink() {
 
 print_summary() {
     printf "\n"
-    printf "${MUTED}installed to${NC} ${ACCENT}%s/osapi-mcp${NC}\n" "$install_dir"
-    printf "${MUTED}version${NC} ${ACCENT}%s${NC}\n" "$version"
+    printf "${MUTED}█▀█ █▀ ▄▀█ █▀█ █ ▄▄ █▀▄▀█ █▀▀ █▀█${NC}   ${MUTED}installed to${NC} ${ACCENT}%s/osapi-mcp${NC}\n" "$install_dir"
+    printf "${ACCENT}█▄█ ▄█ █▀█ █▀▀ █    █░▀░█ █▄▄ █▀▀${NC}   ${MUTED}version${NC} ${ACCENT}%s${NC}\n" "$version"
     printf "\n"
     if ! path_contains "$install_dir"; then
         print_message warning "Add this to your shell rc:"

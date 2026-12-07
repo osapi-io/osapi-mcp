@@ -203,7 +203,7 @@ func (s *ServePublicTestSuite) TestServe() {
 
 			if tt.wantErr != "" {
 				s.Equal(1, code)
-				s.Contains(errOut.String(), "Error: "+strings.ReplaceAll(tt.wantErr, "<dir>", dir))
+				s.Contains(errOut.String(), "error: "+strings.ReplaceAll(tt.wantErr, "<dir>", dir))
 				if tt.check != nil {
 					tt.check()
 				}
