@@ -59,9 +59,11 @@ type Server struct {
 	Tailnet Identifier
 	// Local names a caller on loopback: a process of this machine, such as
 	// an agent that runs beside the server.
-	Local  Identifier
-	Audit  *audit.Log
-	Logger *slog.Logger
+	Local Identifier
+	// Feedback keeps what the agents say would help them.
+	Feedback Feedback
+	Audit    *audit.Log
+	Logger   *slog.Logger
 	// Version is the version of the server, as MCP clients see it.
 	Version string
 	// Now is the clock of the audit and of the times that a tool reads.
@@ -79,6 +81,8 @@ func (s *Server) Handler() http.Handler {
 	s.addIntSummary(srv)
 	s.addDenials(srv)
 	s.addPRStatus(srv)
+	s.addFeedback(srv)
+	s.addFeedbackList(srv)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
@@ -97,6 +101,8 @@ const instructions = `The tools of the osapi lab: a hub with the controller of o
 	`int_summary reads the result of the integration suite, split into new and known failures. ` +
 	`denials reads SELinux and AppArmor denials on the VMs. pr_status tells if a pull request ` +
 	`of osapi-io can merge: its review labels, the review comments that name its head, and its checks. ` +
+	`When a workflow of the lab is slow, or you run commands for want of a tool, record it with feedback: ` +
+	`the owner reads feedback_list to decide the next tools. ` +
 	`No tool removes the lab or changes its security settings: a person does that.`
 
 // identify names the caller of each request: through the OS for a request
@@ -152,11 +158,12 @@ func addTool[In, Out any](
 		in In,
 	) (*mcp.CallToolResult, Out, error) {
 		start := s.Now()
-		out, err := h(ctx, in)
+		c := callerOf(req)
+		out, err := h(context.WithValue(ctx, callerKey{}, c), in)
 
 		entry := audit.Entry{
 			Time:     start.UTC(),
-			Caller:   callerOf(req),
+			Caller:   c,
 			Tool:     tool.Name,
 			Input:    req.Params.Arguments,
 			Outcome:  audit.OutcomeOK,
@@ -173,6 +180,16 @@ func addTool[In, Out any](
 
 		return nil, out, err
 	})
+}
+
+// callerKey is the key of the caller in the context of a tool.
+type callerKey struct{}
+
+// callerFrom returns the caller of the tool whose context ctx is.
+func callerFrom(ctx context.Context) caller.Caller {
+	c, _ := ctx.Value(callerKey{}).(caller.Caller)
+
+	return c
 }
 
 // callerOf reads the caller that identify wrote into the request.

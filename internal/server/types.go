@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-lab/internal/feedback"
 	"github.com/osapi-io/osapi-lab/internal/github"
 	"github.com/osapi-io/osapi-lab/internal/lab"
 )
@@ -54,6 +55,12 @@ type Identifier interface {
 		ctx context.Context,
 		remoteAddr string,
 	) (caller.Caller, error)
+}
+
+// Feedback keeps what the agents say would help them.
+type Feedback interface {
+	Add(e feedback.Entry) error
+	List(limit int) ([]feedback.Entry, error)
 }
 
 // GitHub reads the pull requests of the owner.

@@ -43,6 +43,7 @@ import (
 
 	"github.com/osapi-io/osapi-lab/internal/audit"
 	"github.com/osapi-io/osapi-lab/internal/command"
+	"github.com/osapi-io/osapi-lab/internal/feedback"
 	"github.com/osapi-io/osapi-lab/internal/github"
 	"github.com/osapi-io/osapi-lab/internal/lab"
 	"github.com/osapi-io/osapi-lab/internal/localpeer"
@@ -76,6 +77,11 @@ func run(logger *slog.Logger) error {
 		"the owner of the repositories that pr_status reads",
 	)
 	auditPath := flag.String("audit", ".lab/mcp/audit.log", "the audit log, from the checkout")
+	feedbackPath := flag.String(
+		"feedback",
+		".lab/mcp/feedback.log",
+		"the notes of the feedback tool, from the checkout",
+	)
 	flag.Parse()
 
 	dir, err := filepath.Abs(*labDir)
@@ -105,14 +111,15 @@ func run(logger *slog.Logger) error {
 
 	runner := command.Exec{}
 	srv := &server.Server{
-		Lab:     &lab.Lab{Dir: dir, FS: fs, Runner: runner, HubState: *hubState},
-		GitHub:  github.GitHub{Runner: runner, Owner: *owner},
-		Tailnet: ts,
-		Local:   localpeer.Lsof{Runner: runner},
-		Audit:   audit.New(f),
-		Logger:  logger,
-		Version: version(),
-		Now:     time.Now,
+		Lab:      &lab.Lab{Dir: dir, FS: fs, Runner: runner, HubState: *hubState},
+		GitHub:   github.GitHub{Runner: runner, Owner: *owner},
+		Tailnet:  ts,
+		Local:    localpeer.Lsof{Runner: runner},
+		Feedback: &feedback.Store{FS: fs, Path: filepath.Join(dir, *feedbackPath)},
+		Audit:    audit.New(f),
+		Logger:   logger,
+		Version:  version(),
+		Now:      time.Now,
 	}
 	httpServer := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 

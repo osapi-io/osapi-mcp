@@ -90,13 +90,14 @@ func (w *auditWriter) entries() []audit.Entry {
 type serverSuite struct {
 	suite.Suite
 
-	lab     *mocks.MockLab
-	gh      *mocks.MockGitHub
-	tailnet *mocks.MockIdentifier
-	local   *mocks.MockIdentifier
-	audit   *auditWriter
-	http    *httptest.Server
-	session *mcp.ClientSession
+	lab      *mocks.MockLab
+	gh       *mocks.MockGitHub
+	feedback *mocks.MockFeedback
+	tailnet  *mocks.MockIdentifier
+	local    *mocks.MockIdentifier
+	audit    *auditWriter
+	http     *httptest.Server
+	session  *mcp.ClientSession
 }
 
 func (s *serverSuite) SetupSubTest() {
@@ -113,20 +114,22 @@ func (s *serverSuite) start(failAudit bool) {
 	ctrl := gomock.NewController(s.T())
 	s.lab = mocks.NewMockLab(ctrl)
 	s.gh = mocks.NewMockGitHub(ctrl)
+	s.feedback = mocks.NewMockFeedback(ctrl)
 	s.tailnet = mocks.NewMockIdentifier(ctrl)
 	s.local = mocks.NewMockIdentifier(ctrl)
 	s.local.EXPECT().WhoIs(gomock.Any(), gomock.Any()).Return(alice, nil).AnyTimes()
 	s.audit = &auditWriter{fail: failAudit}
 
 	srv := &server.Server{
-		Lab:     s.lab,
-		GitHub:  s.gh,
-		Tailnet: s.tailnet,
-		Local:   s.local,
-		Audit:   audit.New(s.audit),
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Version: "test",
-		Now:     func() time.Time { return now },
+		Lab:      s.lab,
+		GitHub:   s.gh,
+		Feedback: s.feedback,
+		Tailnet:  s.tailnet,
+		Local:    s.local,
+		Audit:    audit.New(s.audit),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version:  "test",
+		Now:      func() time.Time { return now },
 	}
 	s.http = httptest.NewServer(srv.Handler())
 
@@ -199,15 +202,23 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			check: func() {
 				res, err := s.session.ListTools(context.Background(), nil)
 				s.Require().NoError(err)
-				names := make([]string, 0, len(res.Tools))
+				// Each tool only reads, but feedback, which only adds a
+				// note: it says that it destroys nothing.
+				readOnly := map[string]bool{}
 				for _, t := range res.Tools {
-					names = append(names, t.Name)
-					s.True(t.Annotations.ReadOnlyHint)
+					readOnly[t.Name] = t.Annotations.ReadOnlyHint
+					if !t.Annotations.ReadOnlyHint {
+						s.Equal(new(false), t.Annotations.DestructiveHint)
+					}
 				}
-				s.ElementsMatch(
-					[]string{"lab_status", "int_summary", "denials", "pr_status"},
-					names,
-				)
+				s.Equal(map[string]bool{
+					"lab_status":    true,
+					"int_summary":   true,
+					"denials":       true,
+					"pr_status":     true,
+					"feedback":      false,
+					"feedback_list": true,
+				}, readOnly)
 			},
 		},
 		{
@@ -308,11 +319,12 @@ func (s *ServerPublicTestSuite) TestHandler() {
 // returns the answer.
 func (s *serverSuite) post(remoteAddr string) *httptest.ResponseRecorder {
 	srv := &server.Server{
-		Lab:     s.lab,
-		GitHub:  s.gh,
-		Tailnet: s.tailnet,
-		Local:   s.local,
-		Audit:   audit.New(s.audit),
+		Lab:      s.lab,
+		GitHub:   s.gh,
+		Feedback: s.feedback,
+		Tailnet:  s.tailnet,
+		Local:    s.local,
+		Audit:    audit.New(s.audit),
 		Logger: slog.New(
 			slog.NewTextHandler(io.Discard, nil),
 		),
