@@ -1,0 +1,76 @@
+// Copyright (c) 2026 John Dewey
+
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to
+// deal in the Software without restriction, including without limitation the
+// rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+// sell copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+// FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
+
+// Package cmd is the CLI of osapi-mcp: serve runs the MCP server of the
+// osapi lab, and version prints the build.
+package cmd
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+)
+
+// Execute runs the osapi-mcp CLI with args, the words after the name of the
+// binary, and returns the exit code: 0, or 1 after it prints the error to
+// errOut. main.go gives it the arguments and the streams of the process,
+// and a ctx that a signal cancels.
+func Execute(
+	ctx context.Context,
+	args []string,
+	in io.Reader,
+	out io.Writer,
+	errOut io.Writer,
+) int {
+	cmd := newRootCommand()
+	cmd.SetArgs(args)
+	cmd.SetIn(in)
+	cmd.SetOut(out)
+	cmd.SetErr(errOut)
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		_, _ = fmt.Fprintf(errOut, "Error: %v\n", err)
+
+		return 1
+	}
+
+	return 0
+}
+
+func newRootCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "osapi-mcp",
+		Short:         "Serve typed tools of the osapi lab over MCP",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(
+			c *cobra.Command,
+			_ []string,
+		) error {
+			return c.Help()
+		},
+	}
+
+	cmd.AddCommand(newServeCommand())
+	cmd.AddCommand(newVersionCommand())
+
+	return cmd
+}

@@ -27,7 +27,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osapi-io/osapi-lab/internal/feedback"
+	"github.com/osapi-io/osapi-mcp/internal/feedback"
 )
 
 type FeedbackPublicTestSuite struct {

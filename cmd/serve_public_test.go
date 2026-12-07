@@ -1,0 +1,193 @@
+// Copyright (c) 2026 John Dewey
+
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to
+// deal in the Software without restriction, including without limitation the
+// rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+// sell copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+// FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
+
+package cmd_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/suite"
+	"go.uber.org/mock/gomock"
+
+	"github.com/osapi-io/osapi-mcp/cmd"
+	"github.com/osapi-io/osapi-mcp/cmd/mocks"
+)
+
+type ServePublicTestSuite struct {
+	suite.Suite
+}
+
+func TestServePublicTestSuite(t *testing.T) {
+	suite.Run(t, new(ServePublicTestSuite))
+}
+
+// tailnetAddr is the tailnet address of this machine in each test.
+var tailnetAddr = netip.MustParseAddr("100.64.0.1")
+
+// failListener fails each Accept, as a listener that its socket lost does.
+type failListener struct {
+	net.Listener
+}
+
+func (failListener) Accept() (net.Conn, error) {
+	return nil, errors.New("socket closed")
+}
+
+func (s *ServePublicTestSuite) TestServe() {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tests := []struct {
+		name string
+		// lab makes the lab dir of the row in dir.
+		lab     func(dir string) error
+		ctx     context.Context
+		args    func(dir string) []string
+		addrs   []netip.Addr
+		addrErr error
+		// listen is how the server listens: on a free port of loopback,
+		// or as the row breaks it.
+		listen   func(address string) (net.Listener, error)
+		getwd    func() (string, error)
+		wantAddr []string
+		wantLog  []string
+		wantErr  string
+	}{
+		{
+			name:     "it listens on each tailnet address and on loopback, until its context ends",
+			ctx:      canceled,
+			args:     func(dir string) []string { return []string{"--lab-dir", dir} },
+			addrs:    []netip.Addr{tailnetAddr},
+			wantAddr: []string{"100.64.0.1:8765", "127.0.0.1:8765"},
+			wantLog:  []string{"osapi-mcp listens", "/mcp"},
+		},
+		{
+			name: "a lab dir from the working directory, and paths that are absolute",
+			ctx:  canceled,
+			args: func(dir string) []string {
+				return []string{"--audit", filepath.Join(dir, "audit.log"), "--port", "9000"}
+			},
+			getwd:    func() (string, error) { return "/work", nil },
+			wantAddr: []string{"127.0.0.1:9000"},
+			wantLog:  []string{"lab=/work"},
+		},
+		{
+			name:    "a working directory that cannot be read",
+			args:    func(string) []string { return []string{"--lab-dir", "lab"} },
+			getwd:   func() (string, error) { return "", errors.New("no such directory") },
+			wantErr: "lab dir: no such directory",
+		},
+		{
+			name:    "a config that is not valid",
+			args:    func(string) []string { return []string{"--port", "0"} },
+			wantErr: "server.port 0 is not from 1 to 65535",
+		},
+		{
+			name:    "an audit log whose directory cannot be made",
+			lab:     func(dir string) error { return os.WriteFile(filepath.Join(dir, ".lab"), nil, 0o600) },
+			args:    func(dir string) []string { return []string{"--lab-dir", dir} },
+			wantErr: "audit log: mkdir <dir>/.lab: not a directory",
+		},
+		{
+			name:    "an audit log that cannot be opened",
+			lab:     func(dir string) error { return os.MkdirAll(filepath.Join(dir, ".lab/mcp/audit.log"), 0o700) },
+			args:    func(dir string) []string { return []string{"--lab-dir", dir} },
+			wantErr: "audit log: open <dir>/.lab/mcp/audit.log: is a directory",
+		},
+		{
+			name:    "a tailnet that does not answer",
+			args:    func(dir string) []string { return []string{"--lab-dir", dir} },
+			addrErr: errors.New("tailscale addresses: connection refused"),
+			wantErr: "tailscale addresses: connection refused",
+		},
+		{
+			name:    "an address that cannot listen",
+			args:    func(dir string) []string { return []string{"--lab-dir", dir} },
+			listen:  func(string) (net.Listener, error) { return nil, errors.New("address in use") },
+			wantErr: "listen: address in use",
+		},
+		{
+			name: "a listener that fails",
+			ctx:  context.Background(),
+			args: func(dir string) []string { return []string{"--lab-dir", dir} },
+			listen: func(string) (net.Listener, error) {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+
+				return failListener{ln}, err
+			},
+			wantErr: "serve: socket closed",
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			dir := s.T().TempDir()
+			if tt.lab != nil {
+				s.Require().NoError(tt.lab(dir))
+			}
+			ts := mocks.NewMockTailnet(gomock.NewController(s.T()))
+			ts.EXPECT().Addrs(gomock.Any()).Return(tt.addrs, tt.addrErr).MaxTimes(1)
+			defer cmd.SetTailnet(ts)()
+			var mu sync.Mutex
+			var addrs []string
+			listen := tt.listen
+			if listen == nil {
+				listen = func(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+			}
+			defer cmd.SetListen(func(_ string, address string) (net.Listener, error) {
+				mu.Lock()
+				addrs = append(addrs, address)
+				mu.Unlock()
+
+				return listen(address)
+			})()
+			if tt.getwd != nil {
+				defer cmd.SetGetwd(tt.getwd)()
+			}
+			ctx := tt.ctx
+			if ctx == nil {
+				ctx = canceled
+			}
+
+			var out, errOut syncBuffer
+			code := cmd.Execute(ctx, append([]string{"serve"}, tt.args(dir)...), nil, &out, &errOut)
+
+			if tt.wantErr != "" {
+				s.Equal(1, code)
+				s.Contains(errOut.String(), "Error: "+strings.ReplaceAll(tt.wantErr, "<dir>", dir))
+
+				return
+			}
+			s.Zero(code)
+			s.Equal(tt.wantAddr, addrs)
+			for _, want := range tt.wantLog {
+				s.Contains(errOut.String(), want)
+			}
+		})
+	}
+}

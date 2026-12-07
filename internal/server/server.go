@@ -36,12 +36,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/osapi-io/osapi-lab/internal/audit"
-	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/audit"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 )
 
 // Name is the name of the server, as MCP clients see it.
-const Name = "osapi-lab"
+const Name = "osapi-mcp"
 
 // Path is the path of the MCP endpoint.
 const Path = "/mcp"
@@ -49,7 +49,7 @@ const Path = "/mcp"
 // callerHeader carries the caller of a request, as identify names it, from
 // the HTTP handler to the tools. The handler deletes the header that a
 // client sends, so a caller cannot name itself.
-const callerHeader = "X-Osapi-Lab-Caller"
+const callerHeader = "X-Osapi-Mcp-Caller"
 
 // Server holds what the tools use.
 type Server struct {

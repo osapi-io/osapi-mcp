@@ -28,7 +28,7 @@ import (
 
 	"tailscale.com/client/local"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 )
 
 // Local reads the tailnet through the local API of tailscaled on this

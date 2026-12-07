@@ -24,10 +24,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
-	"github.com/osapi-io/osapi-lab/internal/feedback"
-	"github.com/osapi-io/osapi-lab/internal/github"
-	"github.com/osapi-io/osapi-lab/internal/lab"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/feedback"
+	"github.com/osapi-io/osapi-mcp/internal/github"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 )
 
 // Lab is the part of the lab that the tools read.

@@ -38,10 +38,10 @@ import (
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
-	"github.com/osapi-io/osapi-lab/internal/audit"
-	"github.com/osapi-io/osapi-lab/internal/caller"
-	"github.com/osapi-io/osapi-lab/internal/server"
-	"github.com/osapi-io/osapi-lab/internal/server/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/audit"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/server"
+	"github.com/osapi-io/osapi-mcp/internal/server/mocks"
 )
 
 // now is the clock of each test.

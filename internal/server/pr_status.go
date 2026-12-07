@@ -25,7 +25,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/osapi-io/osapi-lab/internal/github"
+	"github.com/osapi-io/osapi-mcp/internal/github"
 )
 
 // PRStatusInput names a pull request.

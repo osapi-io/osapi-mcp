@@ -14,10 +14,10 @@ import (
 	reflect "reflect"
 	time "time"
 
-	caller "github.com/osapi-io/osapi-lab/internal/caller"
-	feedback "github.com/osapi-io/osapi-lab/internal/feedback"
-	github "github.com/osapi-io/osapi-lab/internal/github"
-	lab "github.com/osapi-io/osapi-lab/internal/lab"
+	caller "github.com/osapi-io/osapi-mcp/internal/caller"
+	feedback "github.com/osapi-io/osapi-mcp/internal/feedback"
+	github "github.com/osapi-io/osapi-mcp/internal/github"
+	lab "github.com/osapi-io/osapi-mcp/internal/lab"
 	gomock "go.uber.org/mock/gomock"
 )
 

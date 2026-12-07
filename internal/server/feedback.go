@@ -28,7 +28,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/osapi-io/osapi-lab/internal/feedback"
+	"github.com/osapi-io/osapi-mcp/internal/feedback"
 )
 
 const (

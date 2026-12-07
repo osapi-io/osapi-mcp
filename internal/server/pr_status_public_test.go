@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
-	"github.com/osapi-io/osapi-lab/internal/github"
+	"github.com/osapi-io/osapi-mcp/internal/github"
 )
 
 type PRStatusPublicTestSuite struct {

@@ -27,7 +27,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 )
 
 type ServerTestSuite struct {

@@ -28,7 +28,7 @@ import (
 	"github.com/avfs/avfs/vfs/memfs"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osapi-io/osapi-lab/internal/lab"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 )
 
 type IntSummaryPublicTestSuite struct {

@@ -28,9 +28,9 @@ import (
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
-	"github.com/osapi-io/osapi-lab/internal/command"
-	"github.com/osapi-io/osapi-lab/internal/command/mocks"
-	"github.com/osapi-io/osapi-lab/internal/github"
+	"github.com/osapi-io/osapi-mcp/internal/command"
+	"github.com/osapi-io/osapi-mcp/internal/command/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/github"
 )
 
 type PRPublicTestSuite struct {

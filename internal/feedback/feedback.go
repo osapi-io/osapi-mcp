@@ -37,7 +37,7 @@ import (
 
 	"github.com/avfs/avfs"
 
-	"github.com/osapi-io/osapi-lab/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 )
 
 // Entry is one note of feedback.
