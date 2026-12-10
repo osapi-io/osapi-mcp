@@ -13,7 +13,7 @@ require (
 	go.uber.org/mock v0.6.0
 	golang.org/x/term v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
-	tailscale.com v1.106.1
+	tailscale.com v1.106.3
 )
 
 require (
