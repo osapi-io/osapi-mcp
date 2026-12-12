@@ -21,6 +21,8 @@
 package lab
 
 import (
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/avfs/avfs"
@@ -30,7 +32,7 @@ import (
 
 // Lab reads the lab from a checkout of osapi-lab: its `.lab` directory, its
 // group_vars, and the hub and the VMs over the SSH config that the lab
-// writes.
+// writes. It changes the lab through the recipes of the checkout.
 type Lab struct {
 	// Dir is the checkout of osapi-lab, where `just` runs.
 	Dir string
@@ -41,6 +43,13 @@ type Lab struct {
 	// HubState is the state directory of the hub, from the home directory
 	// of its user, such as .osapi-lab.
 	HubState string
+	// Now is the clock of the runs.
+	Now func() time.Time
+
+	// act lets one call at a time take or give back the lab, or start a run.
+	act sync.Mutex
+	// active is the run in progress. It is nil when none runs.
+	active atomic.Pointer[Run]
 }
 
 // Lock is the holder of the lock of the hub.
@@ -163,4 +172,59 @@ type IntSummary struct {
 	// Dir is the directory of the logs, from the checkout.
 	Dir     string      `json:"dir"`
 	Results []IntResult `json:"results"`
+}
+
+// The kinds of a Run, which are the recipes that they run.
+const (
+	KindBump = "bump"
+	KindInt  = "int"
+)
+
+// The statuses of a Run.
+const (
+	StatusRunning = "running"
+	StatusOK      = "ok"
+	StatusFailed  = "failed"
+	// StatusInterrupted is a run whose end the server did not see, because
+	// the server stopped first.
+	StatusInterrupted = "interrupted"
+)
+
+// RunInput is what a run acts on.
+type RunInput struct {
+	// Session is the name of the session that holds the lab.
+	Session string
+	// Targets are the targets of bump, or the VMs of int. Empty is each one.
+	Targets []string
+	// Clients are the clients of int. Empty is cli and sdk.
+	Clients []string
+	// Checkout is the worktree of osapi to build. Empty is the checkout of
+	// the lab.
+	Checkout string
+}
+
+// RecipeError is a recipe that failed, with the end of its output. The output
+// is for the caller, and not for the audit.
+type RecipeError struct {
+	Err    error
+	Output string
+}
+
+// Run is one recipe of the lab that the server runs in the background.
+type Run struct {
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Session  string   `json:"session"`
+	Targets  []string `json:"targets,omitempty"`
+	Clients  []string `json:"clients,omitempty"`
+	Checkout string   `json:"checkout,omitempty"`
+	// Status is running, ok, failed or interrupted.
+	Status  string     `json:"status"`
+	Started time.Time  `json:"started"`
+	Ended   *time.Time `json:"ended,omitempty"`
+	Error   string     `json:"error,omitempty"`
+	// Log is the path of the output of the recipe, from the checkout.
+	Log string `json:"log"`
+	// Tail is the end of the log.
+	Tail string `json:"tail,omitempty"`
 }

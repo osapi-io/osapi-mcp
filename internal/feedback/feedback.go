@@ -24,6 +24,7 @@
 package feedback
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ import (
 	"github.com/avfs/avfs"
 
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // Entry is one note of feedback.
@@ -85,7 +87,13 @@ type List struct {
 // Add appends the entry to the file, and makes the file when it does not
 // exist. When the last line of the file has no end, such as after a crash,
 // the entry starts on a new line.
-func (s *Store) Add(e Entry) error {
+func (s *Store) Add(
+	ctx context.Context,
+	e Entry,
+) (err error) {
+	_, span := tracing.Start(ctx, "feedback.add")
+	defer func() { tracing.End(span, err) }()
+
 	// An Entry has only strings, an int and a time, which always marshal.
 	line, _ := json.Marshal(e) //nolint:errcheck
 	line = append(line, '\n')
@@ -147,7 +155,13 @@ func (s *Store) append(
 // List returns the last limit entries, the newest first. A store with no
 // file has no entries. A blank line is not a note. A line that is not a
 // note counts in Skipped, and List reads on.
-func (s *Store) List(limit int) (List, error) {
+func (s *Store) List(
+	ctx context.Context,
+	limit int,
+) (_ List, err error) {
+	_, span := tracing.Start(ctx, "feedback.list")
+	defer func() { tracing.End(span, err) }()
+
 	s.mu.Lock()
 	data, err := s.FS.ReadFile(s.Path)
 	s.mu.Unlock()

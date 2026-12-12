@@ -73,9 +73,11 @@ holds. Put the files of a directory in a list under it. -->
 - **`internal/`.** The packages of the server. No program imports them.
   - `server`. The MCP tools, the identity of each caller, and the audit of each
     call.
-  - `lab`. The reads of the lab: the checkout, the hub and the VMs.
+  - `lab`. The lab: the reads of the checkout, the hub and the VMs, the session
+    that holds the lab, and the runs of its recipes.
   - `github`. The read of a pull request through `gh api`.
   - `tailnet`, `localpeer` and `caller`. Who sent a request.
+  - `tracing`. The spans, and the OTLP endpoint that gets them.
   - `audit`, `feedback`, `command` and `pattern`. The audit log, the notes of
     the `feedback` tool, the commands that the tools run, and the regular
     expressions.
