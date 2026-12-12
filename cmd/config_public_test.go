@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osapi-io/osapi-mcp/cmd"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 type ConfigPublicTestSuite struct {
@@ -109,6 +110,16 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 			want: with(func(c *cmd.Config) {
 				c.Lab.Dir, c.Server.Port, c.GitHub.Owner = "/lab", 9002, "example"
 				c.Lab.HubState, c.Audit.Path = "state", "/audit"
+			}),
+		},
+		{
+			name: "the endpoint of the spans from a flag, and its TLS from the environment",
+			args: []string{"--otlp-endpoint", "jaeger.example.com:4317"},
+			env:  map[string]string{"OSAPI_MCP_TELEMETRY_TRACING_TLS_ENABLED": "true"},
+			want: with(func(c *cmd.Config) {
+				c.Telemetry.Tracing = tracing.Config{
+					OTLPEndpoint: "jaeger.example.com:4317", TLS: tracing.TLSConfig{Enabled: true},
+				}
 			}),
 		},
 		{

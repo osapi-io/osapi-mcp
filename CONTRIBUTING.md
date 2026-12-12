@@ -76,6 +76,7 @@ holds. Put the files of a directory in a list under it. -->
   - `lab`. The reads of the lab: the checkout, the hub and the VMs.
   - `github`. The read of a pull request through `gh api`.
   - `tailnet`, `localpeer` and `caller`. Who sent a request.
+  - `tracing`. The spans, and the OTLP endpoint that gets them.
   - `audit`, `feedback`, `command` and `pattern`. The audit log, the notes of
     the `feedback` tool, the commands that the tools run, and the regular
     expressions.

@@ -112,7 +112,7 @@ func (s *Server) feedback(
 		Wish:     in.Wish,
 		Cost:     in.Cost,
 	}
-	if err := s.Feedback.Add(e); err != nil {
+	if err := s.Feedback.Add(ctx, e); err != nil {
 		return FeedbackOutput{}, err
 	}
 	// The time of a note finds it in the file.
@@ -132,7 +132,7 @@ func (s *Server) addFeedbackList(srv *mcp.Server) {
 }
 
 func (s *Server) feedbackList(
-	_ context.Context,
+	ctx context.Context,
 	in FeedbackListInput,
 ) (FeedbackListOutput, error) {
 	limit := in.Limit
@@ -147,7 +147,7 @@ func (s *Server) feedbackList(
 		)
 	}
 
-	list, err := s.Feedback.List(limit)
+	list, err := s.Feedback.List(ctx, limit)
 	if err != nil {
 		return FeedbackListOutput{}, err
 	}

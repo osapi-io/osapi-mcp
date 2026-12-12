@@ -73,6 +73,8 @@ under launchd.
 - The caller of each request comes from Tailscale `WhoIs` on the tailnet, and
   from `lsof` on loopback. A request that neither names gets 403.
 - Each call of a tool writes one line of JSON to the audit log.
+- Each call of a tool is a trace, which the server sends to an OTLP endpoint
+  when the config has one. No span has an argument, a command line or an output.
 - No tool runs `teardown` or changes a security setting of the lab.
 
 ## 🚀 Usage
@@ -108,6 +110,11 @@ audit:
   path: .lab/mcp/audit.log
 feedback:
   path: .lab/mcp/feedback.log
+telemetry:
+  tracing:
+    otlp_endpoint: ""
+    tls:
+      enabled: false
 ```
 
 ## 🧪 Examples
