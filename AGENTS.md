@@ -33,7 +33,10 @@ the failure as real.
 The tools of this server run on the real machines of the
 [osapi lab](https://github.com/osapi-io/osapi-lab). Do not add a tool that runs
 `teardown` or changes a security setting of the lab, such as its firewall or its
-sudo rules, unless an owner approves each call of it. The
+sudo rules, unless an owner approves each call of it. `bump` is the only
+exception: its recipe admits osapi and Jaeger in the firewall of the hub, and
+turns off "block all incoming connections" there. It takes no setting of the
+firewall from a caller. The
 [design page](https://github.com/osapi-io/specs/blob/main/components/osapi-mcp/server.md#the-tools)
 has the approval. A test of a tool uses mocks. It does not use the lab.
 
