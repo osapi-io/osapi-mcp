@@ -130,7 +130,9 @@ reads.
 - [osapi-lab](https://github.com/osapi-io/osapi-lab). The lab that the tools
   read. Its `just mcp` installs osapi-mcp and runs it as a launchd agent.
 - [osapi](https://github.com/osapi-io/osapi). The system that the lab tests. Its
-  `osapi mcp serve` (osapi-io/osapi#2019) can use this server later.
+  controller will serve an MCP server of its own for the API
+  ([design](https://github.com/osapi-io/specs/blob/main/components/osapi/mcp.md),
+  osapi-io/osapi#2019). osapi-mcp stays the server of the lab.
 - [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk). The server, the
   schemas of the tools and the streamable HTTP transport.
 - [Tailscale](https://tailscale.com). The local API of Tailscale names each
