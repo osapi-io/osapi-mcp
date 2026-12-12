@@ -105,7 +105,7 @@ func (s *Server) feedback(
 
 	e := feedback.Entry{
 		Time:     s.Now().UTC(),
-		Caller:   callerFrom(ctx),
+		Caller:   callFrom(ctx).caller,
 		Workflow: in.Workflow,
 		Instead:  in.Instead,
 		Wish:     in.Wish,
