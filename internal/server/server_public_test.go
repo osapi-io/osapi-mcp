@@ -331,6 +331,32 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			},
 		},
 		{
+			name: "a call with a command in place of a name has no value in its line",
+			check: func() {
+				s.refused(
+					"denials",
+					`{"vms":["curl -H token:s3cret"]}`,
+					"does not match regular expression",
+					"denials",
+					`{"names":["vms"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a sentence in place of a name has no value in its line",
+			check: func() {
+				s.refused(
+					"pr_status",
+					`{"repo":"the token is s3cret","number":1}`,
+					"does not match regular expression",
+					"pr_status",
+					`{"names":["repo","number"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
 			name: "a call whose arguments are not an object has no input in its line",
 			check: func() {
 				s.refused("feedback", `"s3cret"`, "validating", "feedback", "", mismatch)
