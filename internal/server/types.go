@@ -59,8 +59,14 @@ type Identifier interface {
 
 // Feedback keeps what the agents say would help them.
 type Feedback interface {
-	Add(e feedback.Entry) error
-	List(limit int) (feedback.List, error)
+	Add(
+		ctx context.Context,
+		e feedback.Entry,
+	) error
+	List(
+		ctx context.Context,
+		limit int,
+	) (feedback.List, error)
 }
 
 // GitHub reads the pull requests of the owner.
