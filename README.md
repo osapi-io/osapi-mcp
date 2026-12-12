@@ -69,10 +69,20 @@ under launchd.
 | `pr_status`     | the review labels, the review comments that name the head, and the checks of a pull request |
 | `feedback`      | keeps a note of a workflow that was slow, and the tool that would help                      |
 | `feedback_list` | the notes, the newest first                                                                 |
+| `lab_session`   | takes or gives back the lock of the lab for a session                                       |
+| `bump`          | puts a build of osapi into the running processes of the lab, in the background              |
+| `int`           | runs the integration suite on the VMs, in the background                                    |
+| `run_status`    | the status of a run of `bump` or `int`, with the end of its output                          |
 
 - The caller of each request comes from Tailscale `WhoIs` on the tailnet, and
   from `lsof` on loopback. A request that neither names gets 403.
-- Each call of a tool writes one line of JSON to the audit log.
+- Each call of a tool writes one line of JSON to the audit log. A tool that
+  changes the lab writes one before it acts too, and does not act without it.
+- Only a process of the machine of the server may use a tool that changes the
+  lab, and each caller of the tailnet that `callers.acting` of the config file
+  lists.
+- Each call of a tool is a trace, which the server sends to an OTLP endpoint
+  when the config has one. No span has an argument, a command line or an output.
 - No tool runs `teardown` or changes a security setting of the lab.
 
 ## 🚀 Usage
@@ -108,6 +118,16 @@ audit:
   path: .lab/mcp/audit.log
 feedback:
   path: .lab/mcp/feedback.log
+callers:
+  acting:
+    - node: laptop
+      login: alice@example.com
+    - tags: ["tag:ci"]
+telemetry:
+  tracing:
+    otlp_endpoint: ""
+    tls:
+      enabled: false
 ```
 
 ## 🧪 Examples

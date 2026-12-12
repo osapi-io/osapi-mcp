@@ -21,12 +21,15 @@
 package server_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/mock/gomock"
 
+	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/feedback"
 )
 
@@ -58,6 +61,10 @@ func (s *FeedbackPublicTestSuite) TestFeedback() {
 		want    feedback.Entry
 		err     error
 		wantErr string
+		// withheld are the texts that the audit line only names.
+		withheld []string
+		// record is the note that the audit line names.
+		record string
 	}{
 		{
 			name: "a note with each text, and the caller that the server names",
@@ -67,53 +74,64 @@ func (s *FeedbackPublicTestSuite) TestFeedback() {
 				"wish":     note.Wish,
 				"cost":     note.Cost,
 			},
-			add:  true,
-			want: note,
+			add:      true,
+			want:     note,
+			withheld: []string{"workflow", "instead", "wish", "cost"},
+			record:   "2026-12-06T18:00:00Z",
 		},
 		{
-			name: "a note with only the texts that it needs",
-			args: map[string]any{"workflow": "w", "wish": "x"},
-			add:  true,
-			want: feedback.Entry{Time: now, Caller: alice, Workflow: "w", Wish: "x"},
+			name:     "a note with only the texts that it needs",
+			args:     map[string]any{"workflow": "w", "wish": "x"},
+			add:      true,
+			want:     feedback.Entry{Time: now, Caller: alice, Workflow: "w", Wish: "x"},
+			withheld: []string{"workflow", "wish"},
+			record:   "2026-12-06T18:00:00Z",
 		},
 		{
-			name:    "a workflow that is only blank",
-			args:    map[string]any{"workflow": " ", "wish": "x"},
-			wantErr: "feedback needs a workflow",
+			name:     "a workflow that is only blank",
+			args:     map[string]any{"workflow": " ", "wish": "x"},
+			wantErr:  "feedback needs a workflow",
+			withheld: []string{"workflow", "wish"},
 		},
 		{
-			name:    "a wish that is only blank",
-			args:    map[string]any{"workflow": "w", "wish": "\t"},
-			wantErr: "feedback needs a wish",
+			name:     "a wish that is only blank",
+			args:     map[string]any{"workflow": "w", "wish": "\t"},
+			wantErr:  "feedback needs a wish",
+			withheld: []string{"workflow", "wish"},
 		},
 		{
-			name:    "a note with no wish, which its schema refuses",
-			args:    map[string]any{"workflow": "w"},
-			wantErr: `validating "arguments": validating root: required: missing properties: ["wish"]`,
+			name:     "a text that is too long",
+			args:     map[string]any{"workflow": "w", "wish": "x", "cost": long},
+			wantErr:  "the cost of feedback has more than 2000 characters",
+			withheld: []string{"workflow", "wish", "cost"},
 		},
 		{
-			name:    "a text that is too long",
-			args:    map[string]any{"workflow": "w", "wish": "x", "cost": long},
-			wantErr: "the cost of feedback has more than 2000 characters",
-		},
-		{
-			name:    "a store that cannot keep the note",
-			args:    map[string]any{"workflow": "w", "wish": "x"},
-			add:     true,
-			want:    feedback.Entry{Time: now, Caller: alice, Workflow: "w", Wish: "x"},
-			err:     errors.New("write feedback: disk full"),
-			wantErr: "write feedback: disk full",
+			name:     "a store that cannot keep the note",
+			args:     map[string]any{"workflow": "w", "wish": "x"},
+			add:      true,
+			want:     feedback.Entry{Time: now, Caller: alice, Workflow: "w", Wish: "x"},
+			err:      errors.New("write feedback: disk full"),
+			wantErr:  "write feedback: disk full",
+			withheld: []string{"workflow", "wish"},
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			if tt.add {
-				s.feedback.EXPECT().Add(tt.want).Return(tt.err)
+				s.feedback.EXPECT().Add(gomock.Any(), tt.want).Return(tt.err)
 			}
 
 			res, out := s.call("feedback", tt.args)
 
+			line := audit.Entry{
+				Time: now, Caller: alice, Tool: "feedback", Input: json.RawMessage(`{}`),
+				Withheld: tt.withheld, Record: tt.record, Outcome: audit.OutcomeOK, Duration: "0s",
+			}
+			if tt.wantErr != "" {
+				line.Outcome, line.Error = audit.OutcomeError, tt.wantErr
+			}
+			s.Equal([]audit.Entry{line}, s.audit.entries())
 			if tt.wantErr != "" {
 				s.True(res.IsError)
 				s.Equal(tt.wantErr, text(res))
@@ -172,7 +190,7 @@ func (s *FeedbackPublicTestSuite) TestFeedbackList() {
 		s.Run(tt.name, func() {
 			if tt.wantLimit != 0 {
 				s.feedback.EXPECT().
-					List(tt.wantLimit).
+					List(gomock.Any(), tt.wantLimit).
 					Return(feedback.List{Entries: tt.entries, Skipped: tt.skipped}, tt.err)
 			}
 

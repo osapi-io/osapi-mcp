@@ -41,8 +41,15 @@ else
 fi
 `
 
+// lockTimeout is how long a read of the lock waits for the hub. ssh limits
+// only the time to connect, and an acting tool reads the lock while each other
+// acting tool waits for it.
+const lockTimeout = 30 * time.Second
+
 // Lock reads the holder of the lock of the hub, over SSH.
 func (l *Lab) Lock(ctx context.Context) (Lock, error) {
+	ctx, cancel := context.WithTimeout(ctx, lockTimeout)
+	defer cancel()
 	res, err := l.ssh(ctx, HubHost, lockScript, l.HubState)
 	if err != nil {
 		return Lock{}, fmt.Errorf("read the lock of the hub: %w", err)

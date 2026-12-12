@@ -75,6 +75,21 @@ func (mr *MockLabMockRecorder) Builds() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Builds", reflect.TypeOf((*MockLab)(nil).Builds))
 }
 
+// Bump mocks base method.
+func (m *MockLab) Bump(ctx context.Context, in lab.RunInput, ended func(lab.Run)) (lab.Run, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Bump", ctx, in, ended)
+	ret0, _ := ret[0].(lab.Run)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Bump indicates an expected call of Bump.
+func (mr *MockLabMockRecorder) Bump(ctx, in, ended any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bump", reflect.TypeOf((*MockLab)(nil).Bump), ctx, in, ended)
+}
+
 // Controller mocks base method.
 func (m *MockLab) Controller(ctx context.Context) (lab.Controller, error) {
 	m.ctrl.T.Helper()
@@ -105,6 +120,36 @@ func (mr *MockLabMockRecorder) Denials(ctx, vms, since any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Denials", reflect.TypeOf((*MockLab)(nil).Denials), ctx, vms, since)
 }
 
+// GiveBackSession mocks base method.
+func (m *MockLab) GiveBackSession(ctx context.Context, name string) (lab.Lock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GiveBackSession", ctx, name)
+	ret0, _ := ret[0].(lab.Lock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GiveBackSession indicates an expected call of GiveBackSession.
+func (mr *MockLabMockRecorder) GiveBackSession(ctx, name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GiveBackSession", reflect.TypeOf((*MockLab)(nil).GiveBackSession), ctx, name)
+}
+
+// Int mocks base method.
+func (m *MockLab) Int(ctx context.Context, in lab.RunInput, ended func(lab.Run)) (lab.Run, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Int", ctx, in, ended)
+	ret0, _ := ret[0].(lab.Run)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Int indicates an expected call of Int.
+func (mr *MockLabMockRecorder) Int(ctx, in, ended any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Int", reflect.TypeOf((*MockLab)(nil).Int), ctx, in, ended)
+}
+
 // IntSummary mocks base method.
 func (m *MockLab) IntSummary(runID string, vms, clients []string) (lab.IntSummary, error) {
 	m.ctrl.T.Helper()
@@ -133,6 +178,36 @@ func (m *MockLab) Lock(ctx context.Context) (lab.Lock, error) {
 func (mr *MockLabMockRecorder) Lock(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Lock", reflect.TypeOf((*MockLab)(nil).Lock), ctx)
+}
+
+// Run mocks base method.
+func (m *MockLab) Run(ctx context.Context, id string) (lab.Run, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Run", ctx, id)
+	ret0, _ := ret[0].(lab.Run)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Run indicates an expected call of Run.
+func (mr *MockLabMockRecorder) Run(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockLab)(nil).Run), ctx, id)
+}
+
+// TakeSession mocks base method.
+func (m *MockLab) TakeSession(ctx context.Context, name string) (lab.Lock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TakeSession", ctx, name)
+	ret0, _ := ret[0].(lab.Lock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TakeSession indicates an expected call of TakeSession.
+func (mr *MockLabMockRecorder) TakeSession(ctx, name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TakeSession", reflect.TypeOf((*MockLab)(nil).TakeSession), ctx, name)
 }
 
 // MockIdentifier is a mock of Identifier interface.
@@ -199,32 +274,32 @@ func (m *MockFeedback) EXPECT() *MockFeedbackMockRecorder {
 }
 
 // Add mocks base method.
-func (m *MockFeedback) Add(e feedback.Entry) error {
+func (m *MockFeedback) Add(ctx context.Context, e feedback.Entry) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Add", e)
+	ret := m.ctrl.Call(m, "Add", ctx, e)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Add indicates an expected call of Add.
-func (mr *MockFeedbackMockRecorder) Add(e any) *gomock.Call {
+func (mr *MockFeedbackMockRecorder) Add(ctx, e any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockFeedback)(nil).Add), e)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockFeedback)(nil).Add), ctx, e)
 }
 
 // List mocks base method.
-func (m *MockFeedback) List(limit int) (feedback.List, error) {
+func (m *MockFeedback) List(ctx context.Context, limit int) (feedback.List, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", limit)
+	ret := m.ctrl.Call(m, "List", ctx, limit)
 	ret0, _ := ret[0].(feedback.List)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockFeedbackMockRecorder) List(limit any) *gomock.Call {
+func (mr *MockFeedbackMockRecorder) List(ctx, limit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockFeedback)(nil).List), limit)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockFeedback)(nil).List), ctx, limit)
 }
 
 // MockGitHub is a mock of GitHub interface.

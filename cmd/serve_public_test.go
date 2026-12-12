@@ -125,6 +125,13 @@ func (s *ServePublicTestSuite) TestServe() {
 			wantErr: "audit log: open <dir>/.lab/mcp/audit.log: is a directory",
 		},
 		{
+			name: "an endpoint of the spans that is not an address",
+			args: func(dir string) []string {
+				return []string{"--lab-dir", dir, "--otlp-endpoint", "%zz"}
+			},
+			wantErr: "telemetry.tracing.otlp_endpoint: parse",
+		},
+		{
 			name:    "a tailnet that does not answer",
 			args:    func(dir string) []string { return []string{"--lab-dir", dir} },
 			addrErr: errors.New("tailscale addresses: connection refused"),

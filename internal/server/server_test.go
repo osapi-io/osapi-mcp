@@ -21,6 +21,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -81,6 +82,33 @@ func (s *ServerTestSuite) TestCallerOf() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.Equal(tt.want, callerOf(tt.req))
+		})
+	}
+}
+
+func (s *ServerTestSuite) TestCallFrom() {
+	shared := &call{caller: caller.Caller{Node: "laptop"}}
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		want *call
+	}{
+		{
+			name: "the call that auditCalls shares with the tool",
+			ctx:  context.WithValue(context.Background(), callKey{}, shared),
+			want: shared,
+		},
+		{
+			name: "a context of no call has a call with no caller",
+			ctx:  context.Background(),
+			want: &call{},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.Equal(tt.want, callFrom(tt.ctx))
 		})
 	}
 }

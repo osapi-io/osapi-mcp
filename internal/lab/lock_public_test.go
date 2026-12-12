@@ -130,7 +130,9 @@ func (s *LockPublicTestSuite) TestLock() {
 			if !tt.noCall {
 				s.runner.EXPECT().
 					Run(gomock.Any(), gomock.Any()).
-					DoAndReturn(func(_ context.Context, cmd command.Command) (command.Result, error) {
+					DoAndReturn(func(ctx context.Context, cmd command.Command) (command.Result, error) {
+						_, limited := ctx.Deadline()
+						s.True(limited)
 						s.Equal("ssh", cmd.Name)
 						s.Equal([]string{
 							"-F",

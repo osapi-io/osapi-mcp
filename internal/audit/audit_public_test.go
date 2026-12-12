@@ -22,15 +22,21 @@ package audit_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/suite"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 type AuditPublicTestSuite struct {
@@ -111,8 +117,17 @@ func (s *AuditPublicTestSuite) TestWrite() {
 				log = audit.New(failWriter{})
 			}
 
-			err := log.Write(tt.entry)
+			spans := tracetest.NewSpanRecorder()
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
+			defer otel.SetTracerProvider(previous)
+			ctx, _ := tracing.Root(context.Background(), "tool.denials")
 
+			err := log.Write(ctx, tt.entry)
+
+			s.Require().Len(spans.Ended(), 1)
+			s.Equal("audit.write", spans.Ended()[0].Name())
+			s.Equal(tt.wantErr != "", spans.Ended()[0].Status().Code == codes.Error)
 			if tt.wantErr != "" {
 				s.ErrorContains(err, tt.wantErr)
 
