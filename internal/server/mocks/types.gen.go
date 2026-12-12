@@ -120,6 +120,21 @@ func (mr *MockLabMockRecorder) Denials(ctx, vms, since any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Denials", reflect.TypeOf((*MockLab)(nil).Denials), ctx, vms, since)
 }
 
+// Exec mocks base method.
+func (m *MockLab) Exec(ctx context.Context, by caller.Caller, vm, script string) (lab.ExecResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Exec", ctx, by, vm, script)
+	ret0, _ := ret[0].(lab.ExecResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Exec indicates an expected call of Exec.
+func (mr *MockLabMockRecorder) Exec(ctx, by, vm, script any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*MockLab)(nil).Exec), ctx, by, vm, script)
+}
+
 // GiveBackSession mocks base method.
 func (m *MockLab) GiveBackSession(ctx context.Context, name string) (lab.Lock, error) {
 	m.ctrl.T.Helper()

@@ -281,6 +281,7 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					"bump":          "changes the lab",
 					"int":           "changes the lab",
 					"run_status":    "reads",
+					"vm_exec":       "changes the lab",
 				}, kinds)
 			},
 		},
@@ -611,6 +612,7 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 		"lab_session": `{"action":"take","name":"osapi-1139"}`,
 		"bump":        `{"session":"osapi-1139"}`,
 		"int":         `{"session":"osapi-1139"}`,
+		"vm_exec":     `{"vm":"ubuntu-1","command":"id"}`,
 	}
 	const refusal = "this tool changes the lab: only a process of the machine of the server, or a caller " +
 		"that callers.acting of its config lists, may use it"
@@ -618,6 +620,7 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 	s.lab.EXPECT().TakeSession(gomock.Any(), gomock.Any()).AnyTimes()
 	s.lab.EXPECT().Bump(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.lab.EXPECT().Int(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().Exec(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.who = peer
 	tools, err := s.session.ListTools(context.Background(), nil)
 	s.Require().NoError(err)
@@ -631,10 +634,14 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 		res, _ := s.call(tool.Name, json.RawMessage(acting[tool.Name]))
 		s.True(res.IsError)
 		s.Equal(refusal, text(res))
-		want = append(want, audit.Entry{
+		line := audit.Entry{
 			Time: now, Caller: peer, Tool: tool.Name, Input: json.RawMessage(acting[tool.Name]),
 			Outcome: audit.OutcomeError, Error: refusal, Duration: "0s",
-		})
+		}
+		if tool.Name == "vm_exec" {
+			line.Input, line.Withheld = json.RawMessage(`{"vm":"ubuntu-1"}`), []string{"command"}
+		}
+		want = append(want, line)
 	}
 	s.ElementsMatch(append(slices.Collect(maps.Keys(acting)), open...), names)
 	// One line for each, and none with the outcome started.

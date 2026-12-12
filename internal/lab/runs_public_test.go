@@ -89,13 +89,23 @@ func (s *RunsPublicTestSuite) end() lab.Run {
 	}
 }
 
-// failOn makes the file system of the lab fail the calls of fn after the
-// first ones, as many as pass.
+// failOn makes the file system of the lab fail as failing does.
 func (s *RunsPublicTestSuite) failOn(
 	fn avfs.FnVFS,
 	pass int,
 ) {
-	fs := failfs.New(s.fs)
+	s.lab.FS = failing(&s.Suite, s.fs, fn, pass)
+}
+
+// failing returns base as a file system that fails the calls of fn after the
+// first ones, as many as pass.
+func failing(
+	s *suite.Suite,
+	base *memfs.MemFS,
+	fn avfs.FnVFS,
+	pass int,
+) avfs.VFS {
+	fs := failfs.New(base)
 	s.Require().NoError(fs.SetFailFunc(
 		func(_ avfs.VFSBase, got avfs.FnVFS, _ *failfs.FailParam) error {
 			if got != fn {
@@ -108,7 +118,8 @@ func (s *RunsPublicTestSuite) failOn(
 
 			return errors.New("disk full")
 		}))
-	s.lab.FS = fs
+
+	return fs
 }
 
 func (s *RunsPublicTestSuite) TestBump() {
@@ -580,6 +591,27 @@ func (s *RunsPublicTestSuite) TestRun() {
 				want.Status, want.Tail = "interrupted", "half"
 				s.Equal(want, got)
 				s.Equal([]string{"run.get under tool"}, s.call.spans(&s.Suite))
+			},
+		},
+		{
+			name: "the record of a command has the command and no log",
+			check: func() {
+				writeFile(
+					s.T(),
+					s.fs,
+					".lab/runs/vm_exec-1/run.json",
+					`{"id":"vm_exec-1","kind":"vm_exec",`+
+						`"targets":["ubuntu-1"],"command":"id","exit_code":0,"status":"ok",`+
+						`"started":"2026-12-06T18:30:00Z","ended":"2026-12-06T18:30:00Z"}`,
+				)
+
+				got, err := s.lab.Run(context.Background(), "vm_exec-1")
+
+				s.NoError(err)
+				s.Equal(lab.Run{
+					ID: "vm_exec-1", Kind: "vm_exec", Targets: []string{"ubuntu-1"}, Command: "id",
+					ExitCode: new(0), Status: "ok", Started: started, Ended: &started,
+				}, got)
 			},
 		},
 		{

@@ -27,6 +27,7 @@ import (
 
 	"github.com/avfs/avfs"
 
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 	"github.com/osapi-io/osapi-mcp/internal/command"
 )
 
@@ -50,6 +51,8 @@ type Lab struct {
 	act sync.Mutex
 	// active is the run in progress. It is nil when none runs.
 	active atomic.Pointer[Run]
+	// live has the ID of each run and each command that did not end.
+	live sync.Map
 }
 
 // Lock is the holder of the lock of the hub.
@@ -174,10 +177,11 @@ type IntSummary struct {
 	Results []IntResult `json:"results"`
 }
 
-// The kinds of a Run, which are the recipes that they run.
+// The kinds of a Run, which are the tools that start them.
 const (
 	KindBump = "bump"
 	KindInt  = "int"
+	KindExec = "vm_exec"
 )
 
 // The statuses of a Run.
@@ -210,21 +214,40 @@ type RecipeError struct {
 	Output string
 }
 
-// Run is one recipe of the lab that the server runs in the background.
+// Run is the record of one recipe of the lab that the server runs in the
+// background, or of one command on a VM.
 type Run struct {
 	ID       string   `json:"id"`
 	Kind     string   `json:"kind"`
-	Session  string   `json:"session"`
+	Session  string   `json:"session,omitempty"`
 	Targets  []string `json:"targets,omitempty"`
 	Clients  []string `json:"clients,omitempty"`
 	Checkout string   `json:"checkout,omitempty"`
+	// Command is the command of vm_exec, and Caller is who sent it. Only that
+	// caller gets the command.
+	Command string         `json:"command,omitempty"`
+	Caller  *caller.Caller `json:"caller,omitempty"`
+	// ExitCode is how the command of vm_exec ended.
+	ExitCode *int `json:"exit_code,omitempty"`
 	// Status is running, ok, failed or interrupted.
 	Status  string     `json:"status"`
 	Started time.Time  `json:"started"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Error   string     `json:"error,omitempty"`
-	// Log is the path of the output of the recipe, from the checkout.
-	Log string `json:"log"`
+	// Log is the path of the output of the recipe, from the checkout. The
+	// record of a command has no output.
+	Log string `json:"log,omitempty"`
 	// Tail is the end of the log.
 	Tail string `json:"tail,omitempty"`
+}
+
+// ExecResult is how a command on a VM ended.
+type ExecResult struct {
+	// Record is the ID of the Run that has the command.
+	Record   string `json:"record"    jsonschema:"the ID of the record that has the command, for run_status"`
+	ExitCode int    `json:"exit_code" jsonschema:"the exit code; 124 or 137 is a command that ran for too long, and 255 can be ssh that did not reach the VM"`
+	// Output is stdout and stderr, as the command wrote them.
+	Output string `json:"output" jsonschema:"stdout and stderr, as the command wrote them"`
+	// Truncated is true when the command wrote more than Output has.
+	Truncated bool `json:"truncated,omitempty" jsonschema:"true when the command wrote more than the output has"`
 }
