@@ -61,6 +61,11 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 	acting := filepath.Join(dir, "acting.yaml")
 	s.Require().NoError(os.WriteFile(acting, []byte("callers:\n  acting:\n"+
 		"    - node: laptop\n      login: alice@example.com\n    - tags: [\"tag:ci\"]\n"), 0o600))
+	entry := filepath.Join(dir, "entry.yaml")
+	s.Require().NoError(os.WriteFile(entry, []byte("callers:\n  acting:\n"+
+		"    - node: laptop\n      login: alice@example.com\n      tag: ci\n"), 0o600))
+	key := filepath.Join(dir, "key.yaml")
+	s.Require().NoError(os.WriteFile(key, []byte("audit:\n  file: audit.log\n"), 0o600))
 	login := filepath.Join(dir, "login.yaml")
 	s.Require().NoError(os.WriteFile(login, []byte("callers:\n  acting:\n"+
 		"    - tags: [\"tag:ci\"]\n    - login: alice@example.com\n"), 0o600))
@@ -129,6 +134,16 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 					OTLPEndpoint: "jaeger.example.com:4317", TLS: tracing.TLSConfig{Enabled: true},
 				}
 			}),
+		},
+		{
+			name:    "an unknown key in the file is an error",
+			args:    []string{"-f", key},
+			wantErr: "read config: decoding failed due to the following error(s):\n\n'audit' has invalid keys: file",
+		},
+		{
+			name:    "an unknown key in a caller is an error",
+			args:    []string{"-f", entry},
+			wantErr: "read config: decoding failed due to the following error(s):\n\n'callers.acting[0]' has invalid keys: tag",
 		},
 		{
 			name: "the callers that may act, from the file",

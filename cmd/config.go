@@ -179,7 +179,8 @@ func loadConfig(flags *pflag.FlagSet) (Config, error) {
 	}
 
 	var c Config
-	if err := v.Unmarshal(&c); err != nil {
+	// An unknown key is an error, so a wrong name of a key does not pass.
+	if err := v.UnmarshalExact(&c); err != nil {
 		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {

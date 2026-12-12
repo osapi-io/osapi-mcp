@@ -131,6 +131,8 @@ telemetry:
       enabled: false
 ```
 
+An unknown key in the file stops the start.
+
 ## 🧪 Examples
 
 Ask what runs in the lab, then why a test failed:
