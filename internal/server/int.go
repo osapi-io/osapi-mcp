@@ -36,7 +36,9 @@ type IntInput struct {
 	Osapi   string   `json:"osapi,omitempty"   jsonschema:"the absolute path of the worktree of osapi whose suite runs, on the machine of the server; empty is the checkout beside the lab"`
 }
 
-func (s *Server) addInt(srv *mcp.Server) {
+func (s *Server) addInt(
+	srv *mcp.Server,
+) {
 	addActingTool(s, srv, &mcp.Tool{
 		Name: "int",
 		Description: "Run osapi's integration suite on the VMs, with its write tests, as just int does. A full " +

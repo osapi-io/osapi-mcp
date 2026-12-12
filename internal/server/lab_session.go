@@ -41,7 +41,9 @@ type LabSessionInput struct {
 	Name   string `json:"name"   jsonschema:"the name of the session, such as the issue that you work on: osapi-1139"`
 }
 
-func (s *Server) addLabSession(srv *mcp.Server) {
+func (s *Server) addLabSession(
+	srv *mcp.Server,
+) {
 	addActingTool(s, srv, &mcp.Tool{
 		Name: "lab_session",
 		Description: "Take the lock of the lab for a session, or give it back. Take it before bump and int, and " +

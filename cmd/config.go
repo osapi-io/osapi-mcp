@@ -54,6 +54,10 @@ type CallersConfig struct {
 	// Acting are the callers that may use a tool that changes the lab. With
 	// none, only a process of this machine may use one.
 	Acting []caller.Rule `mapstructure:"acting"`
+	// Owners are the callers that may approve a request, such as a teardown.
+	// With none, nobody can make a request. A process of this machine may never
+	// approve one.
+	Owners []caller.Rule `mapstructure:"owners"`
 }
 
 // TelemetryConfig is what the server tells about itself.
@@ -142,7 +146,9 @@ var settings = []setting{
 
 // addFlags adds a flag for each setting of serve. The root command has the
 // flags --debug and --config.
-func addFlags(flags *pflag.FlagSet) {
+func addFlags(
+	flags *pflag.FlagSet,
+) {
 	for _, s := range settings {
 		switch v := s.value.(type) {
 		case int:
@@ -158,7 +164,9 @@ func addFlags(flags *pflag.FlagSet) {
 // loadConfig reads the config from the flags, the environment, the file
 // that --config names, and the defaults. flags has the flags of serve and
 // the persistent flags of the root command.
-func loadConfig(flags *pflag.FlagSet) (Config, error) {
+func loadConfig(
+	flags *pflag.FlagSet,
+) (Config, error) {
 	v := viper.New()
 	v.SetEnvPrefix(EnvPrefix)
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
@@ -179,15 +187,21 @@ func loadConfig(flags *pflag.FlagSet) (Config, error) {
 	}
 
 	var c Config
-	if err := v.Unmarshal(&c); err != nil {
+	// An unknown key is an error, so a wrong name of a key does not pass.
+	if err := v.UnmarshalExact(&c); err != nil {
 		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return Config{}, fmt.Errorf("server.port %d is not from 1 to 65535", c.Server.Port)
 	}
-	for i, rule := range c.Callers.Acting {
-		if err := rule.Validate(); err != nil {
-			return Config{}, fmt.Errorf("callers.acting[%d]: %w", i, err)
+	for _, list := range []struct {
+		key   string
+		rules []caller.Rule
+	}{{"acting", c.Callers.Acting}, {"owners", c.Callers.Owners}} {
+		for i, rule := range list.rules {
+			if err := rule.Validate(); err != nil {
+				return Config{}, fmt.Errorf("callers.%s[%d]: %w", list.key, i, err)
+			}
 		}
 	}
 

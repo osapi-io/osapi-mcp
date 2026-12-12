@@ -66,7 +66,9 @@ type FeedbackListOutput struct {
 	Skipped int              `json:"skipped" jsonschema:"the lines of the file that are not a note, such as a line that a crash cut"`
 }
 
-func (s *Server) addFeedback(srv *mcp.Server) {
+func (s *Server) addFeedback(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "feedback",
 		Description: "Record a workflow of the lab that was slow or hard: what it was, what you ran in place of " +
@@ -121,7 +123,9 @@ func (s *Server) feedback(
 	return FeedbackOutput{Recorded: e}, nil
 }
 
-func (s *Server) addFeedbackList(srv *mcp.Server) {
+func (s *Server) addFeedbackList(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "feedback_list",
 		Description: "Read the notes that the feedback tool recorded, the newest first: each workflow that was " +

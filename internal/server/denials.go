@@ -50,7 +50,9 @@ type DenialsOutput struct {
 	VMs   []lab.VMDenials `json:"vms"   jsonschema:"the denials of each VM, grouped by source, target, class and permissions, the largest group first"`
 }
 
-func (s *Server) addDenials(srv *mcp.Server) {
+func (s *Server) addDenials(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "denials",
 		Description: "Read the SELinux AVCs and the AppArmor denials on the VMs of the lab since a time, grouped " +
@@ -79,7 +81,9 @@ func (s *Server) denials(
 
 // since reads the start of a time to read: a duration back from now, or a
 // time. It refuses a start more than maxSince back, or in the future.
-func (s *Server) since(value string) (time.Time, error) {
+func (s *Server) since(
+	value string,
+) (time.Time, error) {
 	now := s.Now().UTC()
 	if value == "" {
 		return now.Add(-defaultSince), nil

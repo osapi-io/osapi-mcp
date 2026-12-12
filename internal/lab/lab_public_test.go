@@ -70,7 +70,9 @@ func (s *LabPublicTestSuite) SetupSubTest() {
 }
 
 // newLab returns a lab in memory with a mock runner.
-func newLab(t *testing.T) (*mocks.MockRunner, *memfs.MemFS, *lab.Lab) {
+func newLab(
+	t *testing.T,
+) (*mocks.MockRunner, *memfs.MemFS, *lab.Lab) {
 	runner := mocks.NewMockRunner(gomock.NewController(t))
 	fs := memfs.New()
 
@@ -86,7 +88,9 @@ type call struct {
 
 // newCall starts the span of a call, and records the spans under it until the
 // row ends.
-func newCall(t *testing.T) *call {
+func newCall(
+	t *testing.T,
+) *call {
 	recorder := tracetest.NewSpanRecorder()
 	previous := otel.GetTracerProvider()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))

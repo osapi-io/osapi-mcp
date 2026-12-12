@@ -47,7 +47,9 @@ fi
 const lockTimeout = 30 * time.Second
 
 // Lock reads the holder of the lock of the hub, over SSH.
-func (l *Lab) Lock(ctx context.Context) (Lock, error) {
+func (l *Lab) Lock(
+	ctx context.Context,
+) (Lock, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockTimeout)
 	defer cancel()
 	res, err := l.ssh(ctx, HubHost, lockScript, l.HubState)
@@ -59,7 +61,9 @@ func (l *Lab) Lock(ctx context.Context) (Lock, error) {
 }
 
 // parseLock reads the output of lockScript.
-func parseLock(out string) (Lock, error) {
+func parseLock(
+	out string,
+) (Lock, error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	switch lines[0] {
 	case "free":

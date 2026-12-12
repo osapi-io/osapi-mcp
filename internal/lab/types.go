@@ -179,16 +179,21 @@ type IntSummary struct {
 
 // The kinds of a Run, which are the tools that start them.
 const (
-	KindBump = "bump"
-	KindInt  = "int"
-	KindExec = "vm_exec"
+	KindBump     = "bump"
+	KindInt      = "int"
+	KindExec     = "vm_exec"
+	KindTeardown = "teardown"
 )
 
 // The statuses of a Run.
 const (
-	StatusRunning = "running"
-	StatusOK      = "ok"
-	StatusFailed  = "failed"
+	// StatusRequested is a run that waits for an owner to approve it, and
+	// StatusExpired is one that nobody approved in RequestTTL.
+	StatusRequested = "requested"
+	StatusExpired   = "expired"
+	StatusRunning   = "running"
+	StatusOK        = "ok"
+	StatusFailed    = "failed"
 	// StatusInterrupted is a run whose end the server did not see, because
 	// the server stopped first.
 	StatusInterrupted = "interrupted"
@@ -223,14 +228,16 @@ type Run struct {
 	Targets  []string `json:"targets,omitempty"`
 	Clients  []string `json:"clients,omitempty"`
 	Checkout string   `json:"checkout,omitempty"`
-	// Command is the command of vm_exec, and Caller is who sent it. Only that
-	// caller gets the command.
+	// Command is the command of vm_exec, and only the caller that sent it gets
+	// it. Caller is who sent the command or made the request, and an owner
+	// reads who made a request.
 	Command string         `json:"command,omitempty"`
 	Caller  *caller.Caller `json:"caller,omitempty"`
 	// ExitCode is how the command of vm_exec ended.
 	ExitCode *int `json:"exit_code,omitempty"`
-	// Status is running, ok, failed or interrupted.
-	Status  string     `json:"status"`
+	// Status is requested, expired, running, ok, failed or interrupted.
+	Status string `json:"status"`
+	// Started is the time of the request until an owner approves it.
 	Started time.Time  `json:"started"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Error   string     `json:"error,omitempty"`

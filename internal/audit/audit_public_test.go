@@ -50,7 +50,9 @@ func TestAuditPublicTestSuite(t *testing.T) {
 // failWriter is an io.Writer that fails each write.
 type failWriter struct{}
 
-func (failWriter) Write([]byte) (int, error) {
+func (failWriter) Write(
+	[]byte,
+) (int, error) {
 	return 0, errors.New("disk full")
 }
 

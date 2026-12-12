@@ -34,7 +34,9 @@ type PRStatusInput struct {
 	Number int    `json:"number" jsonschema:"the number of the pull request"`
 }
 
-func (s *Server) addPRStatus(srv *mcp.Server) {
+func (s *Server) addPRStatus(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "pr_status",
 		Description: "Read whether a pull request of osapi-io can merge: its head commit, its state and " +

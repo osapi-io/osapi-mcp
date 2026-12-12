@@ -35,7 +35,9 @@ type BumpInput struct {
 	Osapi   string   `json:"osapi,omitempty"   jsonschema:"the absolute path of the worktree of osapi to build, on the machine of the server; empty is the checkout of the lab"`
 }
 
-func (s *Server) addBump(srv *mcp.Server) {
+func (s *Server) addBump(
+	srv *mcp.Server,
+) {
 	addActingTool(s, srv, &mcp.Tool{
 		Name: "bump",
 		Description: "Build osapi and put it into the running processes of the hub and the VMs, with no new " +

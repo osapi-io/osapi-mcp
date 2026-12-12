@@ -74,6 +74,12 @@ type Server struct {
 	// Acting names the callers of the tailnet that may use a tool that changes
 	// the lab. A process of this machine may always use one.
 	Acting []caller.Rule
+	// Owners names the callers of the tailnet that may approve a request. With
+	// none, nobody can make a request.
+	Owners []caller.Rule
+	// Addrs are the tailnet addresses of this machine. A request from one of
+	// them comes from a process of this machine, which is never an owner.
+	Addrs []netip.Addr
 	// Feedback keeps what the agents say would help them.
 	Feedback Feedback
 	Audit    *audit.Log
@@ -116,6 +122,8 @@ func (s *Server) Handler() http.Handler {
 	s.addInt(srv)
 	s.addRunStatus(srv)
 	s.addVMExec(srv)
+	s.addTeardown(srv)
+	s.addApprove(srv)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
@@ -172,7 +180,9 @@ const instructions = `The tools of the osapi lab: a hub with the controller of o
 	`vm_exec runs one command on a VM, with no root. ` +
 	`When a workflow of the lab is slow, or you run commands for want of a tool, record it with feedback: ` +
 	`the owner reads feedback_list to decide the next tools. ` +
-	`No tool removes the lab or changes its security settings: a person does that.`
+	`teardown only records a request, which runs after an owner of the lab approves it. ` +
+	`No tool changes the sudo rules of the lab, or takes a setting of its firewall from you: a person ` +
+	`changes those.`
 
 // checkHost refuses a request whose Host is not an address, localhost or the
 // name of this machine. A web page can point a name of its own at an address
@@ -221,7 +231,9 @@ func (s *Server) isOwnHost(
 // identify names the caller of each request: through the OS for a request
 // on loopback, and through Tailscale for each other request. It refuses a
 // request whose caller it cannot name.
-func (s *Server) identify(next http.Handler) http.Handler {
+func (s *Server) identify(
+	next http.Handler,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del(callerHeader)
 		who := s.Tailnet
@@ -247,7 +259,9 @@ func (s *Server) identify(next http.Handler) http.Handler {
 }
 
 // isLoopback reports whether remoteAddr, an ip:port, is on loopback.
-func isLoopback(remoteAddr string) bool {
+func isLoopback(
+	remoteAddr string,
+) bool {
 	addr, err := netip.ParseAddrPort(remoteAddr)
 
 	return err == nil && addr.Addr().Unmap().IsLoopback()
@@ -300,14 +314,40 @@ func addTool[In, Out any](
 	})
 }
 
-// mayAct reports whether a caller may use a tool that changes the lab: a
-// process of this machine, or a caller that Acting names.
+// mayAct refuses a caller that may not use a tool that changes the lab. A
+// process of this machine may, and a caller that Acting names.
 func (s *Server) mayAct(
 	c caller.Caller,
-) bool {
-	return c.LocalUser != "" ||
-		slices.ContainsFunc(s.Acting, func(r caller.Rule) bool { return r.Match(c) })
+) error {
+	if c.LocalUser != "" ||
+		slices.ContainsFunc(s.Acting, func(r caller.Rule) bool { return r.Match(c) }) {
+		return nil
+	}
+
+	return errNotListed
 }
+
+// mayApprove refuses a caller that may not approve a request. Only a caller
+// that Owners names may. A process of this machine is never an owner, because
+// the agents run here. On loopback it has no node, so no rule names it. One
+// that calls a tailnet address of this machine has one of Addrs.
+func (s *Server) mayApprove(
+	c caller.Caller,
+) error {
+	addr, err := netip.ParseAddrPort(c.Addr)
+	if err != nil || slices.Contains(s.Addrs, addr.Addr().Unmap()) ||
+		!slices.ContainsFunc(s.Owners, func(r caller.Rule) bool { return r.Match(c) }) {
+		return errNotOwner
+	}
+
+	return nil
+}
+
+// errNotOwner is the refusal of approve to a caller that is not an owner.
+var errNotOwner = errors.New(
+	"only a caller of the tailnet that callers.owners of the config lists may approve a request, and no process " +
+		"of the machine of the server",
+)
 
 // errNotListed is the refusal of an acting tool to a caller that may not act.
 var errNotListed = errors.New(
@@ -327,16 +367,28 @@ func addActingTool[In, Out any](
 ) {
 	tool.Description += " It changes the lab, and the audit log names you as the caller. Only a process of the " +
 		"machine of the server, or a caller that its config lists, may use it."
+	addGuardedTool(s, srv, tool, s.mayAct, h)
+}
+
+// addGuardedTool adds a tool that refuses each caller that permit refuses,
+// before it does anything, and writes the line with the outcome started.
+func addGuardedTool[In, Out any](
+	s *Server,
+	srv *mcp.Server,
+	tool *mcp.Tool,
+	permit func(caller.Caller) error,
+	h handler[In, Out],
+) {
 	tool.Annotations = &mcp.ToolAnnotations{DestructiveHint: new(true)}
 	addTool(s, srv, tool, func(
 		ctx context.Context,
 		in In,
 	) (Out, error) {
 		c := callFrom(ctx)
-		if !s.mayAct(c.caller) {
+		if err := permit(c.caller); err != nil {
 			var zero Out
 
-			return zero, errNotListed
+			return zero, err
 		}
 		if err := s.Audit.Write(ctx, audit.Entry{
 			Time:     s.Now().UTC(),
@@ -546,7 +598,9 @@ func callFrom(
 }
 
 // callerOf reads the caller that identify wrote into the request.
-func callerOf(req *mcp.CallToolRequest) caller.Caller {
+func callerOf(
+	req *mcp.CallToolRequest,
+) caller.Caller {
 	var c caller.Caller
 	if req.Extra == nil || req.Extra.Header == nil {
 		return c

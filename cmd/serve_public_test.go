@@ -23,6 +23,8 @@ package cmd_test
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -32,12 +34,16 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/avfs/avfs/vfs/memfs"
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/mock/gomock"
 
 	"github.com/osapi-io/osapi-mcp/cmd"
 	"github.com/osapi-io/osapi-mcp/cmd/mocks"
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/feedback"
+	"github.com/osapi-io/osapi-mcp/internal/github"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 	"github.com/osapi-io/osapi-mcp/internal/server"
 	"github.com/osapi-io/osapi-mcp/internal/tailnet"
 )
@@ -314,6 +320,60 @@ func (s *ServePublicTestSuite) TestServe() {
 			for _, want := range tt.wantLog {
 				s.Contains(errOut.String(), want)
 			}
+		})
+	}
+}
+
+func (s *ServePublicTestSuite) TestNewServer() {
+	acting := []caller.Rule{{Node: "laptop", Login: "alice@example.com"}}
+	owners := []caller.Rule{{Node: "phone", Login: "alice@example.com"}}
+	addrs := []netip.Addr{netip.MustParseAddr("100.64.0.1")}
+
+	tests := []struct {
+		name       string
+		callers    cmd.CallersConfig
+		wantActing []caller.Rule
+		wantOwners []caller.Rule
+	}{
+		{name: "a config with no list permits no caller of the tailnet"},
+		{
+			name:       "each list of the config goes to the server as it is",
+			callers:    cmd.CallersConfig{Acting: acting, Owners: owners},
+			wantActing: acting,
+			wantOwners: owners,
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			srv := cmd.NewServer(
+				cmd.Config{
+					Lab:      cmd.LabConfig{HubState: "state"},
+					GitHub:   cmd.GitHubConfig{Owner: "example"},
+					Feedback: cmd.FileConfig{Path: "notes"},
+					Callers:  tt.callers,
+				},
+				func(path string) string { return filepath.Join("/lab", path) },
+				memfs.New(),
+				io.Discard,
+				mocks.NewMockTailnet(gomock.NewController(s.T())),
+				tailnet.Self{Name: "driver.example.ts.net", Addrs: addrs},
+				slog.New(slog.NewTextHandler(io.Discard, nil)),
+			)
+
+			s.Equal(tt.wantActing, srv.Acting)
+			s.Equal(tt.wantOwners, srv.Owners)
+			s.Equal("driver.example.ts.net", srv.Name)
+			s.Equal(addrs, srv.Addrs)
+			checkout, ok := srv.Lab.(*lab.Lab)
+			s.Require().True(ok)
+			s.Equal([]string{"/lab", "state"}, []string{checkout.Dir, checkout.HubState})
+			notes, ok := srv.Feedback.(*feedback.Store)
+			s.Require().True(ok)
+			s.Equal("/lab/notes", notes.Path)
+			gh, ok := srv.GitHub.(github.GitHub)
+			s.Require().True(ok)
+			s.Equal("example", gh.Owner)
 		})
 	}
 }

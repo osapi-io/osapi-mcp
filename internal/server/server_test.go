@@ -23,6 +23,8 @@ package server
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -82,6 +84,35 @@ func (s *ServerTestSuite) TestCallerOf() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.Equal(tt.want, callerOf(tt.req))
+		})
+	}
+}
+
+// TestNamePattern checks the pattern with no server, so a pattern that lets a
+// text through fails at once.
+func (s *ServerTestSuite) TestNamePattern() {
+	pattern := regexp.MustCompile(namePattern)
+
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "no name", value: "", want: true},
+		{name: "a VM", value: "ubuntu-1", want: true},
+		{name: "a path", value: ".lab/mcp/audit.log", want: true},
+		{name: "a time with a zone", value: "2026-12-12T10:00:00+00:00", want: true},
+		{name: "200 characters", value: strings.Repeat("a", 200), want: true},
+		{name: "201 characters", value: strings.Repeat("a", 201)},
+		{name: "a sentence", value: "the token is s3cret"},
+		{name: "a command", value: "curl -H token:s3cret"},
+		{name: "a quote", value: "'s3cret'"},
+		{name: "a second line", value: "ubuntu-1\ns3cret"},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.Equal(tt.want, pattern.MatchString(tt.value))
 		})
 	}
 }

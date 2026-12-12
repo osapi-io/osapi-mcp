@@ -67,6 +67,9 @@ var alice = caller.Caller{LocalUser: "alice", PID: 4242, Command: "claude", Addr
 // peer is a caller from the tailnet.
 var peer = caller.Caller{Login: "alice@example.com", Node: "laptop", Addr: "100.64.0.2:51000"}
 
+// owner is a caller from the tailnet that may approve a request.
+var owner = caller.Caller{Login: "alice@example.com", Node: "phone", Addr: "100.64.0.9:51000"}
+
 // auditWriter is an io.Writer that a test reads after the server wrote to
 // it from the goroutine of a request.
 type auditWriter struct {
@@ -75,7 +78,9 @@ type auditWriter struct {
 	fail bool
 }
 
-func (w *auditWriter) Write(p []byte) (int, error) {
+func (w *auditWriter) Write(
+	p []byte,
+) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.fail {
@@ -119,6 +124,7 @@ type serverSuite struct {
 	logs     *bytes.Buffer
 	// who is the caller that the server names. A row can make it a peer.
 	who     caller.Caller
+	server  *server.Server
 	http    *httptest.Server
 	session *mcp.ClientSession
 }
@@ -131,10 +137,26 @@ func (s *serverSuite) TearDownSubTest() {
 	s.stop()
 }
 
+// reporter ends the test binary at an unexpected call of a mock. The call is
+// in a goroutine of the server, where FailNow of testing.T ends only the
+// goroutine, and the client then waits for an answer that never comes.
+type reporter struct {
+	*testing.T
+}
+
+func (r reporter) Fatalf(
+	format string,
+	args ...any,
+) {
+	panic(fmt.Sprintf(format, args...))
+}
+
 // start starts the server and connects a client, with an audit log that
 // fails each write when failAudit is true.
-func (s *serverSuite) start(failAudit bool) {
-	ctrl := gomock.NewController(s.T())
+func (s *serverSuite) start(
+	failAudit bool,
+) {
+	ctrl := gomock.NewController(reporter{s.T()})
 	s.lab = mocks.NewMockLab(ctrl)
 	s.gh = mocks.NewMockGitHub(ctrl)
 	s.feedback = mocks.NewMockFeedback(ctrl)
@@ -154,6 +176,8 @@ func (s *serverSuite) start(failAudit bool) {
 		Tailnet:  s.tailnet,
 		Local:    s.local,
 		Acting:   []caller.Rule{{Node: "desktop", Login: "alice@example.com"}},
+		Owners:   []caller.Rule{{Node: "phone", Login: "alice@example.com"}},
+		Addrs:    []netip.Addr{netip.MustParseAddr("100.64.0.1")},
 		Audit:    audit.New(s.audit),
 		Logger: slog.New(
 			slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelError}),
@@ -161,6 +185,7 @@ func (s *serverSuite) start(failAudit bool) {
 		Version: "test",
 		Now:     func() time.Time { return now },
 	}
+	s.server = srv
 	s.http = httptest.NewServer(srv.Handler())
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil)
@@ -195,7 +220,9 @@ func (s *serverSuite) call(
 }
 
 // setFail makes each next write to the log fail, or not.
-func (w *auditWriter) setFail(fail bool) {
+func (w *auditWriter) setFail(
+	fail bool,
+) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.fail = fail
@@ -220,7 +247,9 @@ func line(
 }
 
 // text returns the text of a result, such as the message of an error.
-func text(res *mcp.CallToolResult) string {
+func text(
+	res *mcp.CallToolResult,
+) string {
 	var parts []string
 	for _, c := range res.Content {
 		if t, ok := c.(*mcp.TextContent); ok {
@@ -232,7 +261,9 @@ func text(res *mcp.CallToolResult) string {
 }
 
 // jsonOf returns v as JSON.
-func (s *serverSuite) jsonOf(v any) string {
+func (s *serverSuite) jsonOf(
+	v any,
+) string {
 	data, err := json.Marshal(v)
 	s.Require().NoError(err)
 
@@ -253,7 +284,7 @@ func (s *ServerPublicTestSuite) TestHandler() {
 		check func()
 	}{
 		{
-			name: "it lists each tool, and no tool that removes the lab",
+			name: "it lists each tool, and what each one does to the lab",
 			check: func() {
 				res, err := s.session.ListTools(context.Background(), nil)
 				s.Require().NoError(err)
@@ -283,6 +314,8 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					"int":           "changes the lab",
 					"run_status":    "reads",
 					"vm_exec":       "changes the lab",
+					"teardown":      "changes the lab",
+					"approve":       "changes the lab",
 				}, kinds)
 			},
 		},
@@ -544,6 +577,19 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			},
 		},
 		{
+			name: "a call with a name of 201 characters has no value in its line",
+			check: func() {
+				s.refused(
+					"denials",
+					`{"vms":["`+strings.Repeat("a", 201)+`"]}`,
+					"does not match regular expression",
+					"denials",
+					`{"names":["vms"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
 			name: "a call whose arguments are not an object has no input in its line",
 			check: func() {
 				s.refused("feedback", `"s3cret"`, "validating", "feedback", "", mismatch)
@@ -706,6 +752,8 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 		"bump":        `{"session":"osapi-1139"}`,
 		"int":         `{"session":"osapi-1139"}`,
 		"vm_exec":     `{"vm":"ubuntu-1","command":"id"}`,
+		"teardown":    `{"session":"osapi-1139"}`,
+		"approve":     `{"request_id":"teardown-1"}`,
 	}
 	const refusal = "this tool changes the lab: only a process of the machine of the server, or a caller " +
 		"that callers.acting of its config lists, may use it"
@@ -714,6 +762,8 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 	s.lab.EXPECT().Bump(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.lab.EXPECT().Int(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.lab.EXPECT().Exec(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().RequestTeardown(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().Approve(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.who = peer
 	tools, err := s.session.ListTools(context.Background(), nil)
 	s.Require().NoError(err)
@@ -724,12 +774,16 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 		if slices.Contains(open, tool.Name) {
 			continue
 		}
+		wantErr := refusal
+		if tool.Name == "approve" {
+			wantErr = notOwner
+		}
 		res, _ := s.call(tool.Name, json.RawMessage(acting[tool.Name]))
 		s.True(res.IsError)
-		s.Equal(refusal, text(res))
+		s.Equal(wantErr, text(res))
 		line := audit.Entry{
 			Time: now, Caller: peer, Tool: tool.Name, Input: json.RawMessage(acting[tool.Name]),
-			Outcome: audit.OutcomeError, Error: refusal, Duration: "0s",
+			Outcome: audit.OutcomeError, Error: wantErr, Duration: "0s",
 		}
 		if tool.Name == "vm_exec" {
 			line.Input, line.Withheld = json.RawMessage(`{"vm":"ubuntu-1"}`), []string{"command"}
@@ -837,7 +891,9 @@ type headerTransport struct {
 	value  string
 }
 
-func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t headerTransport) RoundTrip(
+	req *http.Request,
+) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set(t.header, t.value)
 
@@ -930,7 +986,9 @@ func (s *ServerPublicTestSuite) listen() net.Listener {
 }
 
 // answers waits until ln answers HTTP.
-func (s *ServerPublicTestSuite) answers(ln net.Listener) {
+func (s *ServerPublicTestSuite) answers(
+	ln net.Listener,
+) {
 	s.Eventually(func() bool {
 		resp, err := http.Get("http://" + ln.Addr().String() + "/none")
 		if err != nil {

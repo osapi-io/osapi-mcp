@@ -48,7 +48,9 @@ const path = "/lab/.lab/mcp/feedback.log"
 var alice = caller.Caller{LocalUser: "alice", PID: 4242, Command: "claude", Addr: "127.0.0.1:1"}
 
 // entry returns an entry at minute m of a day.
-func entry(m int) feedback.Entry {
+func entry(
+	m int,
+) feedback.Entry {
 	return feedback.Entry{
 		Time:     time.Date(2026, 12, 6, 18, m, 0, 0, time.UTC),
 		Caller:   alice,
@@ -68,7 +70,9 @@ func TestFeedbackPublicTestSuite(t *testing.T) {
 }
 
 // failOn returns a file system that fails each call of fn.
-func failOn(fn avfs.FnVFS) avfs.VFS {
+func failOn(
+	fn avfs.FnVFS,
+) avfs.VFS {
 	fs := failfs.New(memfs.New())
 	// SetFailFunc fails only for a nil function.
 	_ = fs.SetFailFunc( //nolint:errcheck
@@ -319,7 +323,9 @@ func (s *FeedbackPublicTestSuite) spans(
 }
 
 // line returns an entry as the store writes it, with its newline.
-func (s *FeedbackPublicTestSuite) line(e feedback.Entry) []byte {
+func (s *FeedbackPublicTestSuite) line(
+	e feedback.Entry,
+) []byte {
 	data, err := json.Marshal(e)
 	s.Require().NoError(err)
 
@@ -327,7 +333,9 @@ func (s *FeedbackPublicTestSuite) line(e feedback.Entry) []byte {
 }
 
 // lines returns entries as the store writes them.
-func (s *FeedbackPublicTestSuite) lines(entries ...feedback.Entry) []byte {
+func (s *FeedbackPublicTestSuite) lines(
+	entries ...feedback.Entry,
+) []byte {
 	out := make([]byte, 0, len(entries)*512)
 	for _, e := range entries {
 		out = append(out, s.line(e)...)

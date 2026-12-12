@@ -35,7 +35,9 @@ type IntSummaryInput struct {
 	Clients []string `json:"clients,omitempty" jsonschema:"the clients to read, cli or sdk; empty reads both"`
 }
 
-func (s *Server) addIntSummary(srv *mcp.Server) {
+func (s *Server) addIntSummary(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "int_summary",
 		Description: "Read the result of osapi's integration suite in the lab, for each VM through each client " +

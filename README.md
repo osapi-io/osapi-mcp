@@ -72,11 +72,15 @@ under launchd.
 | `lab_session`   | takes or gives back the lock of the lab for a session                                       |
 | `bump`          | puts a build of osapi into the running processes of the lab, in the background              |
 | `int`           | runs the integration suite on the VMs, in the background                                    |
-| `run_status`    | the status of a run of `bump` or `int`, with the end of its output                          |
+| `run_status`    | the status of a run or a request, with the end of its output                                |
 | `vm_exec`       | runs one command on a VM, as a user with no rights, and gives its output                    |
+| `teardown`      | records a request to remove the lab from the hub                                            |
+| `approve`       | starts the run of a request, for an owner                                                   |
 
 - The caller of each request comes from Tailscale `WhoIs` on the tailnet, and
   from `lsof` on loopback. A request that neither names gets 403.
+- The server answers only when the host of the URL is an IP address, `localhost`
+  or the tailnet name of its machine. Each other host gets 403.
 - Each call of a tool writes one line of JSON to the audit log. A tool that
   changes the lab writes one before it acts too, and does not act without it.
 - Only a process of the machine of the server may use a tool that changes the
@@ -84,7 +88,15 @@ under launchd.
   lists.
 - Each call of a tool is a trace, which the server sends to an OTLP endpoint
   when the config has one. No span has an argument, a command line or an output.
-- No tool runs `teardown` or changes a security setting of the lab.
+- `teardown` only records a request. It runs after a caller of the tailnet that
+  `callers.owners` lists calls `approve`, in one hour, and only one time. The
+  list is empty by default, and then nobody can make a request. A process of the
+  machine of the server cannot approve, and nobody can approve their own
+  request.
+- No tool changes the sudo rules of the lab, or takes a setting of the firewall
+  from a caller. The recipe of `bump` admits osapi and Jaeger in the firewall of
+  the hub, and turns off "block all incoming connections" there. The recipe of
+  `teardown` removes the two entries.
 
 ## 🚀 Usage
 
@@ -124,12 +136,17 @@ callers:
     - node: laptop
       login: alice@example.com
     - tags: ["tag:ci"]
+  owners:
+    - node: phone
+      login: alice@example.com
 telemetry:
   tracing:
     otlp_endpoint: ""
     tls:
       enabled: false
 ```
+
+An unknown key in the file stops the start.
 
 ## 🧪 Examples
 

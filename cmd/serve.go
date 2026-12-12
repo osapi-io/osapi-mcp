@@ -23,6 +23,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -30,6 +31,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/avfs/avfs"
 	"github.com/avfs/avfs/vfs/osfs"
 	"github.com/spf13/cobra"
 
@@ -123,26 +125,7 @@ func serve(
 		return err
 	}
 
-	runner := command.Exec{}
-	srv := &server.Server{
-		Lab: &lab.Lab{
-			Dir:      dir,
-			FS:       fs,
-			Runner:   runner,
-			HubState: cfg.Lab.HubState,
-			Now:      time.Now,
-		},
-		GitHub:   github.GitHub{Runner: runner, Owner: cfg.GitHub.Owner},
-		Tailnet:  ts,
-		Acting:   cfg.Callers.Acting,
-		Name:     self.Name,
-		Local:    localpeer.Lsof{Runner: runner},
-		Feedback: &feedback.Store{FS: fs, Path: fromLab(cfg.Feedback.Path)},
-		Audit:    audit.New(f),
-		Logger:   logger,
-		Version:  buildVersion().GitVersion,
-		Now:      time.Now,
-	}
+	srv := newServer(cfg, fromLab, fs, f, ts, self, logger)
 	// Loopback is for the agents that run on this machine. The tailnet
 	// addresses are for each other machine. No other address listens.
 	addrs := append(self.Addrs, netip.AddrFrom4([4]byte{127, 0, 0, 1}))
@@ -163,4 +146,40 @@ func serve(
 	logger.Info("osapi-mcp reads the lab", "lab", dir)
 
 	return srv.Start(ctx, listeners)
+}
+
+// newServer returns the server that cfg describes. fromLab makes a path of the
+// config absolute, auditLog is the open audit log, and self is this machine.
+func newServer(
+	cfg Config,
+	fromLab func(string) string,
+	fs avfs.VFS,
+	auditLog io.Writer,
+	ts Tailnet,
+	self tailnet.Self,
+	logger *slog.Logger,
+) *server.Server {
+	runner := command.Exec{}
+
+	return &server.Server{
+		Lab: &lab.Lab{
+			Dir:      fromLab("."),
+			FS:       fs,
+			Runner:   runner,
+			HubState: cfg.Lab.HubState,
+			Now:      time.Now,
+		},
+		GitHub:   github.GitHub{Runner: runner, Owner: cfg.GitHub.Owner},
+		Tailnet:  ts,
+		Acting:   cfg.Callers.Acting,
+		Name:     self.Name,
+		Owners:   cfg.Callers.Owners,
+		Addrs:    self.Addrs,
+		Local:    localpeer.Lsof{Runner: runner},
+		Feedback: &feedback.Store{FS: fs, Path: fromLab(cfg.Feedback.Path)},
+		Audit:    audit.New(auditLog),
+		Logger:   logger,
+		Version:  buildVersion().GitVersion,
+		Now:      time.Now,
+	}
 }
