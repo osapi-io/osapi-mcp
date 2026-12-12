@@ -51,7 +51,9 @@ func SetBuildInfo(
 
 // SetTailnet replaces the local API of Tailscale that serve uses, and
 // returns a func that puts it back.
-func SetTailnet(t Tailnet) func() {
+func SetTailnet(
+	t Tailnet,
+) func() {
 	old := newTailnet
 	newTailnet = func() Tailnet { return t }
 
@@ -60,7 +62,9 @@ func SetTailnet(t Tailnet) func() {
 
 // SetListen replaces how serve listens, and returns a func that puts it
 // back.
-func SetListen(fn func(network string, address string) (net.Listener, error)) func() {
+func SetListen(
+	fn func(network string, address string) (net.Listener, error),
+) func() {
 	old := listen
 	listen = fn
 
@@ -72,7 +76,9 @@ var NewServer = newServer
 
 // SetGetwd replaces how serve finds the working directory, and returns a
 // func that puts it back.
-func SetGetwd(fn func() (string, error)) func() {
+func SetGetwd(
+	fn func() (string, error),
+) func() {
 	old := getwd
 	getwd = fn
 

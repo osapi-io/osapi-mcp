@@ -33,7 +33,9 @@ type RunStatusInput struct {
 	RunID string `json:"run_id" jsonschema:"the ID that bump or int gave, or the record of vm_exec"`
 }
 
-func (s *Server) addRunStatus(srv *mcp.Server) {
+func (s *Server) addRunStatus(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "run_status",
 		Description: "Read a run of bump or int: running, ok, failed or interrupted (the server stopped before " +

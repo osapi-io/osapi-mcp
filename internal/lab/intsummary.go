@@ -180,7 +180,9 @@ func tail(
 // leaves returns the tests that failed and that have no subtest that
 // failed: the parent of a failed subtest fails with it, and names nothing
 // new.
-func leaves(failed []string) []string {
+func leaves(
+	failed []string,
+) []string {
 	var out []string
 	for _, test := range failed {
 		leaf := true

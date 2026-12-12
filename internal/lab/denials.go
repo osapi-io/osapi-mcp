@@ -90,7 +90,9 @@ func (l *Lab) Denials(
 
 // parseDenials groups the denials in the audit records of a VM. A record
 // that auditd and the kernel log both have counts one time.
-func parseDenials(out string) []Denial {
+func parseDenials(
+	out string,
+) []Denial {
 	seen := map[string]bool{}
 	groups := map[string]*Denial{}
 	var order []string
@@ -146,7 +148,9 @@ func parseDenials(out string) []Denial {
 
 // parseDenial reads one audit record of a denial. It returns false for each
 // other line.
-func parseDenial(line string) (Denial, bool) {
+func parseDenial(
+	line string,
+) (Denial, bool) {
 	fields := map[string]string{}
 	for _, m := range fieldPattern.FindAllStringSubmatch(line, -1) {
 		fields[m[1]] = strings.Trim(m[2], `"`)

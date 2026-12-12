@@ -51,7 +51,9 @@ func (l *Lab) osapi(
 }
 
 // Agents returns each agent that the controller knows.
-func (l *Lab) Agents(ctx context.Context) ([]Agent, error) {
+func (l *Lab) Agents(
+	ctx context.Context,
+) ([]Agent, error) {
 	var list struct {
 		Items []Agent `json:"items"`
 	}
@@ -63,7 +65,9 @@ func (l *Lab) Agents(ctx context.Context) ([]Agent, error) {
 }
 
 // Controller returns the health of the controller.
-func (l *Lab) Controller(ctx context.Context) (Controller, error) {
+func (l *Lab) Controller(
+	ctx context.Context,
+) (Controller, error) {
 	var health Controller
 	if err := l.osapi(ctx, &health, "health", "status", "--json"); err != nil {
 		return Controller{}, fmt.Errorf("read the health of the controller: %w", err)

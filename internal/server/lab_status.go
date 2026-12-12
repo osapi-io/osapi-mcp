@@ -41,7 +41,9 @@ type LabStatusOutput struct {
 	Errors     []string        `json:"errors,omitempty"     jsonschema:"each part of the lab that the server could not read, and why"`
 }
 
-func (s *Server) addLabStatus(srv *mcp.Server) {
+func (s *Server) addLabStatus(
+	srv *mcp.Server,
+) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "lab_status",
 		Description: "Read the state of the lab: who holds its lock (a session such as osapi-1139, or one run) and " +

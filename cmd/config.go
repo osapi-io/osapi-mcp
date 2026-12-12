@@ -142,7 +142,9 @@ var settings = []setting{
 
 // addFlags adds a flag for each setting of serve. The root command has the
 // flags --debug and --config.
-func addFlags(flags *pflag.FlagSet) {
+func addFlags(
+	flags *pflag.FlagSet,
+) {
 	for _, s := range settings {
 		switch v := s.value.(type) {
 		case int:
@@ -158,7 +160,9 @@ func addFlags(flags *pflag.FlagSet) {
 // loadConfig reads the config from the flags, the environment, the file
 // that --config names, and the defaults. flags has the flags of serve and
 // the persistent flags of the root command.
-func loadConfig(flags *pflag.FlagSet) (Config, error) {
+func loadConfig(
+	flags *pflag.FlagSet,
+) (Config, error) {
 	v := viper.New()
 	v.SetEnvPrefix(EnvPrefix)
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))

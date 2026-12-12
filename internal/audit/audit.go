@@ -68,7 +68,9 @@ type Log struct {
 }
 
 // New returns a Log that writes to w, such as a file that it appends to.
-func New(w io.Writer) *Log {
+func New(
+	w io.Writer,
+) *Log {
 	return &Log{w: w}
 }
 

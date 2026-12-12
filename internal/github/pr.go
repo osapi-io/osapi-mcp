@@ -112,7 +112,9 @@ func (g GitHub) PR(
 }
 
 // repo returns owner/name for a name of a repository of the owner.
-func (g GitHub) repo(repo string) (string, error) {
+func (g GitHub) repo(
+	repo string,
+) (string, error) {
 	owner, name, found := strings.Cut(repo, "/")
 	if !found {
 		owner, name = g.Owner, repo

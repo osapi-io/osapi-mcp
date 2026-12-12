@@ -49,7 +49,9 @@ var namePattern = pattern.New(`^[a-z0-9][a-z0-9._-]*$`)
 var argPattern = pattern.New(`^[A-Za-z0-9._/@:+-]+$`)
 
 // path returns a path in the checkout.
-func (l *Lab) path(elem ...string) string {
+func (l *Lab) path(
+	elem ...string,
+) string {
 	return filepath.Join(append([]string{l.Dir}, elem...)...)
 }
 
@@ -80,7 +82,9 @@ func (l *Lab) VMs() ([]string, error) {
 
 // pickVMs returns the VMs that the caller named, or each VM of the lab when
 // it named none. It refuses a name that is not a VM of the lab.
-func (l *Lab) pickVMs(names []string) ([]string, error) {
+func (l *Lab) pickVMs(
+	names []string,
+) ([]string, error) {
 	all, err := l.VMs()
 	if err != nil {
 		return nil, err

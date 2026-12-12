@@ -21,6 +21,8 @@
 package tailnet
 
 // NewLocalWithAPI returns a Local that reads the local API that a test gives.
-func NewLocalWithAPI(api localAPI) *Local {
+func NewLocalWithAPI(
+	api localAPI,
+) *Local {
 	return &Local{api: api}
 }

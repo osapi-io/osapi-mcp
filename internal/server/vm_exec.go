@@ -34,7 +34,9 @@ type VMExecInput struct {
 	Command string `json:"command" jsonschema:"the command, which sh reads; 8000 bytes at most, with no secret in it" audit:"text"`
 }
 
-func (s *Server) addVMExec(srv *mcp.Server) {
+func (s *Server) addVMExec(
+	srv *mcp.Server,
+) {
 	addActingTool(s, srv, &mcp.Tool{
 		Name: "vm_exec",
 		Description: "Run one shell command on a VM, and give its exit code and its output. It runs as a user " +

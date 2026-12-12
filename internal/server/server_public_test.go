@@ -75,7 +75,9 @@ type auditWriter struct {
 	fail bool
 }
 
-func (w *auditWriter) Write(p []byte) (int, error) {
+func (w *auditWriter) Write(
+	p []byte,
+) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.fail {
@@ -138,13 +140,18 @@ type reporter struct {
 	*testing.T
 }
 
-func (r reporter) Fatalf(format string, args ...any) {
+func (r reporter) Fatalf(
+	format string,
+	args ...any,
+) {
 	panic(fmt.Sprintf(format, args...))
 }
 
 // start starts the server and connects a client, with an audit log that
 // fails each write when failAudit is true.
-func (s *serverSuite) start(failAudit bool) {
+func (s *serverSuite) start(
+	failAudit bool,
+) {
 	ctrl := gomock.NewController(reporter{s.T()})
 	s.lab = mocks.NewMockLab(ctrl)
 	s.gh = mocks.NewMockGitHub(ctrl)
@@ -206,7 +213,9 @@ func (s *serverSuite) call(
 }
 
 // setFail makes each next write to the log fail, or not.
-func (w *auditWriter) setFail(fail bool) {
+func (w *auditWriter) setFail(
+	fail bool,
+) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.fail = fail
@@ -231,7 +240,9 @@ func line(
 }
 
 // text returns the text of a result, such as the message of an error.
-func text(res *mcp.CallToolResult) string {
+func text(
+	res *mcp.CallToolResult,
+) string {
 	var parts []string
 	for _, c := range res.Content {
 		if t, ok := c.(*mcp.TextContent); ok {
@@ -243,7 +254,9 @@ func text(res *mcp.CallToolResult) string {
 }
 
 // jsonOf returns v as JSON.
-func (s *serverSuite) jsonOf(v any) string {
+func (s *serverSuite) jsonOf(
+	v any,
+) string {
 	data, err := json.Marshal(v)
 	s.Require().NoError(err)
 
@@ -861,7 +874,9 @@ type headerTransport struct {
 	value  string
 }
 
-func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t headerTransport) RoundTrip(
+	req *http.Request,
+) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set(t.header, t.value)
 
@@ -954,7 +969,9 @@ func (s *ServerPublicTestSuite) listen() net.Listener {
 }
 
 // answers waits until ln answers HTTP.
-func (s *ServerPublicTestSuite) answers(ln net.Listener) {
+func (s *ServerPublicTestSuite) answers(
+	ln net.Listener,
+) {
 	s.Eventually(func() bool {
 		resp, err := http.Get("http://" + ln.Addr().String() + "/none")
 		if err != nil {

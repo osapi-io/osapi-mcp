@@ -221,7 +221,9 @@ func (s *Server) isOwnHost(
 // identify names the caller of each request: through the OS for a request
 // on loopback, and through Tailscale for each other request. It refuses a
 // request whose caller it cannot name.
-func (s *Server) identify(next http.Handler) http.Handler {
+func (s *Server) identify(
+	next http.Handler,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del(callerHeader)
 		who := s.Tailnet
@@ -247,7 +249,9 @@ func (s *Server) identify(next http.Handler) http.Handler {
 }
 
 // isLoopback reports whether remoteAddr, an ip:port, is on loopback.
-func isLoopback(remoteAddr string) bool {
+func isLoopback(
+	remoteAddr string,
+) bool {
 	addr, err := netip.ParseAddrPort(remoteAddr)
 
 	return err == nil && addr.Addr().Unmap().IsLoopback()
@@ -546,7 +550,9 @@ func callFrom(
 }
 
 // callerOf reads the caller that identify wrote into the request.
-func callerOf(req *mcp.CallToolRequest) caller.Caller {
+func callerOf(
+	req *mcp.CallToolRequest,
+) caller.Caller {
 	var c caller.Caller
 	if req.Extra == nil || req.Extra.Header == nil {
 		return c

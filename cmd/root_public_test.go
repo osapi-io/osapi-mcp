@@ -59,7 +59,9 @@ type syncBuffer struct {
 	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
+func (b *syncBuffer) Write(
+	p []byte,
+) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
