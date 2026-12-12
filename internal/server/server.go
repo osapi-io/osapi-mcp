@@ -43,6 +43,7 @@ import (
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // Name is the name of the server, as MCP clients see it.
@@ -237,11 +238,11 @@ func addTool[In, Out any](
 	})
 }
 
-// auditCalls is the middleware that writes one line of audit for each call
-// of a tool, with the caller, the input and the outcome. It is not in the
-// handler of a tool, because a call that the SDK refuses, such as one that
-// the input schema does not permit, does not reach that handler. A call
-// whose audit line cannot be written fails.
+// auditCalls is the middleware that makes one span and writes one line of
+// audit for each call of a tool, with the caller, the input and the outcome.
+// It is not in the handler of a tool, because a call that the SDK refuses,
+// such as one that the input schema does not permit, does not reach that
+// handler. A call whose audit line cannot be written fails.
 func (s *Server) auditCalls(
 	next mcp.MethodHandler,
 ) mcp.MethodHandler {
@@ -257,6 +258,13 @@ func (s *Server) auditCalls(
 
 		start := s.Now()
 		c := &call{caller: callerOf(toolReq)}
+		// The name of a tool that the server does not have is not in the span,
+		// because the caller made it up.
+		spanName := "tool.unknown"
+		if _, ok := s.arguments[toolReq.Params.Name]; ok {
+			spanName = "tool." + toolReq.Params.Name
+		}
+		ctx, span := tracing.Root(ctx, spanName)
 		res, err := next(context.WithValue(ctx, callKey{}, c), method, req)
 
 		callErr := err
@@ -270,6 +278,7 @@ func (s *Server) auditCalls(
 			Record:   c.record,
 			Outcome:  audit.OutcomeOK,
 			Duration: s.Now().Sub(start).String(),
+			TraceID:  tracing.ID(ctx),
 		}
 		if callErr != nil {
 			entry.Outcome, entry.Error = audit.OutcomeError, callErr.Error()
@@ -279,7 +288,12 @@ func (s *Server) auditCalls(
 		} else {
 			entry.Tool, entry.Input, entry.Error = s.refused(toolReq.Params)
 		}
-		if auditErr := s.Audit.Write(entry); auditErr != nil {
+		auditErr := s.Audit.Write(ctx, entry)
+		if callErr == nil {
+			callErr = auditErr
+		}
+		tracing.End(span, callErr)
+		if auditErr != nil {
 			var failed mcp.CallToolResult
 			failed.SetError(fmt.Errorf("%s: %w", toolReq.Params.Name, auditErr))
 

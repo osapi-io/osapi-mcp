@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/mock/gomock"
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/feedback"
@@ -118,7 +119,7 @@ func (s *FeedbackPublicTestSuite) TestFeedback() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			if tt.add {
-				s.feedback.EXPECT().Add(tt.want).Return(tt.err)
+				s.feedback.EXPECT().Add(gomock.Any(), tt.want).Return(tt.err)
 			}
 
 			res, out := s.call("feedback", tt.args)
@@ -189,7 +190,7 @@ func (s *FeedbackPublicTestSuite) TestFeedbackList() {
 		s.Run(tt.name, func() {
 			if tt.wantLimit != 0 {
 				s.feedback.EXPECT().
-					List(tt.wantLimit).
+					List(gomock.Any(), tt.wantLimit).
 					Return(feedback.List{Entries: tt.entries, Skipped: tt.skipped}, tt.err)
 			}
 

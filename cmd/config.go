@@ -26,6 +26,8 @@ import (
 
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
+
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // EnvPrefix is the prefix of each environment variable of the config:
@@ -35,12 +37,19 @@ const EnvPrefix = "OSAPI_MCP"
 // Config is the config of serve.
 type Config struct {
 	// Debug logs at debug level.
-	Debug    bool         `mapstructure:"debug"`
-	Lab      LabConfig    `mapstructure:"lab"`
-	Server   ServerConfig `mapstructure:"server"`
-	GitHub   GitHubConfig `mapstructure:"github"`
-	Audit    FileConfig   `mapstructure:"audit"`
-	Feedback FileConfig   `mapstructure:"feedback"`
+	Debug     bool            `mapstructure:"debug"`
+	Lab       LabConfig       `mapstructure:"lab"`
+	Server    ServerConfig    `mapstructure:"server"`
+	GitHub    GitHubConfig    `mapstructure:"github"`
+	Audit     FileConfig      `mapstructure:"audit"`
+	Feedback  FileConfig      `mapstructure:"feedback"`
+	Telemetry TelemetryConfig `mapstructure:"telemetry"`
+}
+
+// TelemetryConfig is what the server tells about itself.
+type TelemetryConfig struct {
+	// Tracing is where the spans go.
+	Tracing tracing.Config `mapstructure:"tracing"`
 }
 
 // LabConfig is where the lab is.
@@ -107,6 +116,18 @@ var settings = []setting{
 		".lab/mcp/feedback.log",
 		"the notes of the feedback tool, from the checkout",
 	},
+	{
+		"telemetry.tracing.otlp_endpoint",
+		"otlp-endpoint",
+		"",
+		"the OTLP gRPC endpoint that gets the spans, such as localhost:4317; empty sends none",
+	},
+	{
+		"telemetry.tracing.tls.enabled",
+		"otlp-tls",
+		false,
+		"connect to the OTLP endpoint with TLS",
+	},
 }
 
 // addFlags adds a flag for each setting of serve. The root command has the
@@ -116,6 +137,8 @@ func addFlags(flags *pflag.FlagSet) {
 		switch v := s.value.(type) {
 		case int:
 			flags.Int(s.flag, v, s.usage)
+		case bool:
+			flags.Bool(s.flag, v, s.usage)
 		default:
 			flags.String(s.flag, fmt.Sprint(v), s.usage)
 		}

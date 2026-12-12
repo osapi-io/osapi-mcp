@@ -23,6 +23,7 @@
 package audit
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +31,7 @@ import (
 	"time"
 
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // Entry is one call of a tool.
@@ -46,6 +48,8 @@ type Entry struct {
 	Outcome  string `json:"outcome"`
 	Error    string `json:"error,omitempty"`
 	Duration string `json:"duration"`
+	// TraceID is the trace of the call, when the server makes spans.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // The outcomes of an Entry.
@@ -66,7 +70,13 @@ func New(w io.Writer) *Log {
 }
 
 // Write writes the entry as one line.
-func (l *Log) Write(e Entry) error {
+func (l *Log) Write(
+	ctx context.Context,
+	e Entry,
+) (err error) {
+	_, span := tracing.Start(ctx, "audit.write")
+	defer func() { tracing.End(span, err) }()
+
 	line, err := json.Marshal(e)
 	if err != nil {
 		return fmt.Errorf("audit entry: %w", err)
