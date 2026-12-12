@@ -67,6 +67,9 @@ var alice = caller.Caller{LocalUser: "alice", PID: 4242, Command: "claude", Addr
 // peer is a caller from the tailnet.
 var peer = caller.Caller{Login: "alice@example.com", Node: "laptop", Addr: "100.64.0.2:51000"}
 
+// owner is a caller from the tailnet that may approve a request.
+var owner = caller.Caller{Login: "alice@example.com", Node: "phone", Addr: "100.64.0.9:51000"}
+
 // auditWriter is an io.Writer that a test reads after the server wrote to
 // it from the goroutine of a request.
 type auditWriter struct {
@@ -121,6 +124,7 @@ type serverSuite struct {
 	logs     *bytes.Buffer
 	// who is the caller that the server names. A row can make it a peer.
 	who     caller.Caller
+	server  *server.Server
 	http    *httptest.Server
 	session *mcp.ClientSession
 }
@@ -172,6 +176,8 @@ func (s *serverSuite) start(
 		Tailnet:  s.tailnet,
 		Local:    s.local,
 		Acting:   []caller.Rule{{Node: "desktop", Login: "alice@example.com"}},
+		Owners:   []caller.Rule{{Node: "phone", Login: "alice@example.com"}},
+		Addrs:    []netip.Addr{netip.MustParseAddr("100.64.0.1")},
 		Audit:    audit.New(s.audit),
 		Logger: slog.New(
 			slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelError}),
@@ -179,6 +185,7 @@ func (s *serverSuite) start(
 		Version: "test",
 		Now:     func() time.Time { return now },
 	}
+	s.server = srv
 	s.http = httptest.NewServer(srv.Handler())
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil)
@@ -277,7 +284,7 @@ func (s *ServerPublicTestSuite) TestHandler() {
 		check func()
 	}{
 		{
-			name: "it lists each tool, and no tool that removes the lab",
+			name: "it lists each tool, and what each one does to the lab",
 			check: func() {
 				res, err := s.session.ListTools(context.Background(), nil)
 				s.Require().NoError(err)
@@ -307,6 +314,8 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					"int":           "changes the lab",
 					"run_status":    "reads",
 					"vm_exec":       "changes the lab",
+					"teardown":      "changes the lab",
+					"approve":       "changes the lab",
 				}, kinds)
 			},
 		},
@@ -743,6 +752,8 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 		"bump":        `{"session":"osapi-1139"}`,
 		"int":         `{"session":"osapi-1139"}`,
 		"vm_exec":     `{"vm":"ubuntu-1","command":"id"}`,
+		"teardown":    `{"session":"osapi-1139"}`,
+		"approve":     `{"request_id":"teardown-1"}`,
 	}
 	const refusal = "this tool changes the lab: only a process of the machine of the server, or a caller " +
 		"that callers.acting of its config lists, may use it"
@@ -751,6 +762,8 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 	s.lab.EXPECT().Bump(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.lab.EXPECT().Int(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.lab.EXPECT().Exec(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().RequestTeardown(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().Approve(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	s.who = peer
 	tools, err := s.session.ListTools(context.Background(), nil)
 	s.Require().NoError(err)
@@ -761,12 +774,16 @@ func (s *ServerPublicTestSuite) refusesPeer() {
 		if slices.Contains(open, tool.Name) {
 			continue
 		}
+		wantErr := refusal
+		if tool.Name == "approve" {
+			wantErr = notOwner
+		}
 		res, _ := s.call(tool.Name, json.RawMessage(acting[tool.Name]))
 		s.True(res.IsError)
-		s.Equal(refusal, text(res))
+		s.Equal(wantErr, text(res))
 		line := audit.Entry{
 			Time: now, Caller: peer, Tool: tool.Name, Input: json.RawMessage(acting[tool.Name]),
-			Outcome: audit.OutcomeError, Error: refusal, Duration: "0s",
+			Outcome: audit.OutcomeError, Error: wantErr, Duration: "0s",
 		}
 		if tool.Name == "vm_exec" {
 			line.Input, line.Withheld = json.RawMessage(`{"vm":"ubuntu-1"}`), []string{"command"}

@@ -60,6 +60,21 @@ func (mr *MockLabMockRecorder) Agents(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Agents", reflect.TypeOf((*MockLab)(nil).Agents), ctx)
 }
 
+// Approve mocks base method.
+func (m *MockLab) Approve(ctx context.Context, by caller.Caller, id string, ended func(lab.Run)) (lab.Run, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Approve", ctx, by, id, ended)
+	ret0, _ := ret[0].(lab.Run)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Approve indicates an expected call of Approve.
+func (mr *MockLabMockRecorder) Approve(ctx, by, id, ended any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Approve", reflect.TypeOf((*MockLab)(nil).Approve), ctx, by, id, ended)
+}
+
 // Builds mocks base method.
 func (m *MockLab) Builds() ([]lab.Build, error) {
 	m.ctrl.T.Helper()
@@ -193,6 +208,21 @@ func (m *MockLab) Lock(ctx context.Context) (lab.Lock, error) {
 func (mr *MockLabMockRecorder) Lock(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Lock", reflect.TypeOf((*MockLab)(nil).Lock), ctx)
+}
+
+// RequestTeardown mocks base method.
+func (m *MockLab) RequestTeardown(ctx context.Context, by caller.Caller, session string) (lab.Run, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RequestTeardown", ctx, by, session)
+	ret0, _ := ret[0].(lab.Run)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RequestTeardown indicates an expected call of RequestTeardown.
+func (mr *MockLabMockRecorder) RequestTeardown(ctx, by, session any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RequestTeardown", reflect.TypeOf((*MockLab)(nil).RequestTeardown), ctx, by, session)
 }
 
 // Run mocks base method.

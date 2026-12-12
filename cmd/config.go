@@ -54,6 +54,10 @@ type CallersConfig struct {
 	// Acting are the callers that may use a tool that changes the lab. With
 	// none, only a process of this machine may use one.
 	Acting []caller.Rule `mapstructure:"acting"`
+	// Owners are the callers that may approve a request, such as a teardown.
+	// With none, nobody can make a request. A process of this machine may never
+	// approve one.
+	Owners []caller.Rule `mapstructure:"owners"`
 }
 
 // TelemetryConfig is what the server tells about itself.
@@ -190,9 +194,14 @@ func loadConfig(
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return Config{}, fmt.Errorf("server.port %d is not from 1 to 65535", c.Server.Port)
 	}
-	for i, rule := range c.Callers.Acting {
-		if err := rule.Validate(); err != nil {
-			return Config{}, fmt.Errorf("callers.acting[%d]: %w", i, err)
+	for _, list := range []struct {
+		key   string
+		rules []caller.Rule
+	}{{"acting", c.Callers.Acting}, {"owners", c.Callers.Owners}} {
+		for i, rule := range list.rules {
+			if err := rule.Validate(); err != nil {
+				return Config{}, fmt.Errorf("callers.%s[%d]: %w", list.key, i, err)
+			}
 		}
 	}
 

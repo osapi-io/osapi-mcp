@@ -68,6 +68,17 @@ type Lab interface {
 		ctx context.Context,
 		id string,
 	) (lab.Run, error)
+	RequestTeardown(
+		ctx context.Context,
+		by caller.Caller,
+		session string,
+	) (lab.Run, error)
+	Approve(
+		ctx context.Context,
+		by caller.Caller,
+		id string,
+		ended func(lab.Run),
+	) (lab.Run, error)
 	Exec(
 		ctx context.Context,
 		by caller.Caller,

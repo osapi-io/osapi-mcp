@@ -38,8 +38,8 @@ func (s *Server) addRunStatus(
 ) {
 	addTool(s, srv, &mcp.Tool{
 		Name: "run_status",
-		Description: "Read a run of bump or int: running, ok, failed or interrupted (the server stopped before " +
-			"the run ended), its times, and the end of its output. For the failed tests of int, read " +
+		Description: "Read a run of bump, int or teardown: requested (it waits for an owner), expired (nobody approved " +
+			"it in an hour), running, ok, failed or interrupted (the server stopped before the run ended), its times, and the end of its output. For the failed tests of int, read " +
 			"int_summary. For the record of vm_exec, it gives the VM and the exit code, and the command only to " +
 			"the caller that sent it. It changes nothing.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
@@ -51,9 +51,14 @@ func (s *Server) runStatus(
 	in RunStatusInput,
 ) (lab.Run, error) {
 	run, err := s.Lab.Run(ctx, in.RunID)
+	by := callFrom(ctx).caller
+	// An owner reads what a request runs and who made it, to approve it.
+	if s.mayApprove(by) == nil && run.Kind == lab.KindTeardown {
+		return run, err
+	}
 	// A command can have a secret in it, so only the caller that sent it gets
 	// its text. The ID of a record is not a secret: the audit line has it.
-	if run.Caller == nil || !run.Caller.Same(callFrom(ctx).caller) {
+	if run.Caller == nil || !run.Caller.Same(by) {
 		run.Command = ""
 	}
 	run.Caller = nil

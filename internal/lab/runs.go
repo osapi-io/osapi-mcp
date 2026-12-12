@@ -135,6 +135,9 @@ func (l *Lab) Run(
 	if run.Status == StatusRunning && !live {
 		run.Status = StatusInterrupted
 	}
+	if run.Status == StatusRequested && l.Now().Sub(run.Started) > RequestTTL {
+		run.Status = StatusExpired
+	}
 
 	if run.Log == "" {
 		return run, nil
@@ -174,8 +177,20 @@ func (l *Lab) start(
 	if err != nil {
 		return Run{}, err
 	}
-	dir := filepath.Join(".lab", "runs", run.ID)
 	run.Session, run.Targets, run.Clients, run.Checkout = in.Session, in.Targets, in.Clients, in.Checkout
+
+	return l.begin(ctx, run, ended, commands)
+}
+
+// begin records a run as running, and runs its commands in the background. Its
+// caller holds act.
+func (l *Lab) begin(
+	ctx context.Context,
+	run Run,
+	ended func(Run),
+	commands func(dir string) []command.Command,
+) (Run, error) {
+	dir := filepath.Join(".lab", "runs", run.ID)
 	run.Log = filepath.Join(dir, "log")
 	log, err := l.FS.OpenFile(l.path(run.Log), os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

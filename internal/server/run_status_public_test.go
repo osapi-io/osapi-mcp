@@ -58,11 +58,19 @@ func (s *RunStatusPublicTestSuite) TestRunStatus() {
 	withheld := record(nil)
 	withheld.Command = ""
 	own := record(nil)
+	request := lab.Run{
+		ID: "bump-1", Kind: "teardown", Session: "osapi-1139", Caller: &alice,
+		Status: "requested", Started: now,
+	}
+	unnamed := request
+	unnamed.Caller = nil
 
 	tests := []struct {
 		name string
-		run  lab.Run
-		err  error
+		// who is the caller, when it is not alice.
+		who caller.Caller
+		run lab.Run
+		err error
 		// want is the run that the caller gets, when it is not run.
 		want *lab.Run
 	}{
@@ -98,6 +106,23 @@ func (s *RunStatusPublicTestSuite) TestRunStatus() {
 			want: &withheld,
 		},
 		{
+			name: "a request, for an owner, with the caller that made it",
+			who:  owner,
+			run:  request,
+		},
+		{
+			name: "a request, for a caller that is not an owner, with no caller",
+			who:  alice,
+			run:  request,
+			want: &unnamed,
+		},
+		{
+			name: "a command, for an owner, has no text: nobody asked for its approval",
+			who:  owner,
+			run:  record(&alice),
+			want: &withheld,
+		},
+		{
 			name: "a run that does not exist",
 			err:  errors.New(`no run "bump-1"`),
 		},
@@ -105,6 +130,9 @@ func (s *RunStatusPublicTestSuite) TestRunStatus() {
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
+			if tt.who.Node != "" {
+				s.who = tt.who
+			}
 			s.lab.EXPECT().Run(gomock.Any(), "bump-1").Return(tt.run, tt.err)
 
 			res, out := s.call("run_status", map[string]any{"run_id": "bump-1"})
@@ -121,9 +149,9 @@ func (s *RunStatusPublicTestSuite) TestRunStatus() {
 				}
 				s.JSONEq(s.jsonOf(want), out)
 			}
-			s.Equal([]audit.Entry{
-				line("run_status", `{"run_id":"bump-1"}`, outcome, errText),
-			}, s.audit.entries())
+			want := line("run_status", `{"run_id":"bump-1"}`, outcome, errText)
+			want.Caller = s.who
+			s.Equal([]audit.Entry{want}, s.audit.entries())
 		})
 	}
 }

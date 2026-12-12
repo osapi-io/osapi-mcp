@@ -60,7 +60,11 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 
 	acting := filepath.Join(dir, "acting.yaml")
 	s.Require().NoError(os.WriteFile(acting, []byte("callers:\n  acting:\n"+
-		"    - node: laptop\n      login: alice@example.com\n    - tags: [\"tag:ci\"]\n"), 0o600))
+		"    - node: laptop\n      login: alice@example.com\n    - tags: [\"tag:ci\"]\n"+
+		"  owners:\n    - node: phone\n      login: alice@example.com\n"), 0o600))
+	owners := filepath.Join(dir, "owners.yaml")
+	s.Require().
+		NoError(os.WriteFile(owners, []byte("callers:\n  owners:\n    - node: phone\n"), 0o600))
 	entry := filepath.Join(dir, "entry.yaml")
 	s.Require().NoError(os.WriteFile(entry, []byte("callers:\n  acting:\n"+
 		"    - node: laptop\n      login: alice@example.com\n      tag: ci\n"), 0o600))
@@ -146,13 +150,19 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 			wantErr: "read config: decoding failed due to the following error(s):\n\n'callers.acting[0]' has invalid keys: tag",
 		},
 		{
-			name: "the callers that may act, from the file",
+			name: "the callers that may act and that may approve, from the file",
 			args: []string{"-f", acting},
 			want: with(func(c *cmd.Config) {
 				c.Callers.Acting = []caller.Rule{
 					{Node: "laptop", Login: "alice@example.com"}, {Tags: []string{"tag:ci"}},
 				}
+				c.Callers.Owners = []caller.Rule{{Node: "phone", Login: "alice@example.com"}}
 			}),
+		},
+		{
+			name:    "a node alone does not name an owner",
+			args:    []string{"-f", owners},
+			wantErr: "callers.owners[0]: name a node and its login, or only tags",
 		},
 		{
 			name:    "a login alone does not name a caller that may act",

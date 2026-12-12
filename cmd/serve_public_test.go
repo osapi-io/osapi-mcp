@@ -326,17 +326,21 @@ func (s *ServePublicTestSuite) TestServe() {
 
 func (s *ServePublicTestSuite) TestNewServer() {
 	acting := []caller.Rule{{Node: "laptop", Login: "alice@example.com"}}
+	owners := []caller.Rule{{Node: "phone", Login: "alice@example.com"}}
+	addrs := []netip.Addr{netip.MustParseAddr("100.64.0.1")}
 
 	tests := []struct {
-		name    string
-		callers cmd.CallersConfig
-		want    []caller.Rule
+		name       string
+		callers    cmd.CallersConfig
+		wantActing []caller.Rule
+		wantOwners []caller.Rule
 	}{
 		{name: "a config with no list permits no caller of the tailnet"},
 		{
-			name:    "the list of the config goes to the server as it is",
-			callers: cmd.CallersConfig{Acting: acting},
-			want:    acting,
+			name:       "each list of the config goes to the server as it is",
+			callers:    cmd.CallersConfig{Acting: acting, Owners: owners},
+			wantActing: acting,
+			wantOwners: owners,
 		},
 	}
 
@@ -353,12 +357,14 @@ func (s *ServePublicTestSuite) TestNewServer() {
 				memfs.New(),
 				io.Discard,
 				mocks.NewMockTailnet(gomock.NewController(s.T())),
-				tailnet.Self{Name: "driver.example.ts.net"},
+				tailnet.Self{Name: "driver.example.ts.net", Addrs: addrs},
 				slog.New(slog.NewTextHandler(io.Discard, nil)),
 			)
 
-			s.Equal(tt.want, srv.Acting)
+			s.Equal(tt.wantActing, srv.Acting)
+			s.Equal(tt.wantOwners, srv.Owners)
 			s.Equal("driver.example.ts.net", srv.Name)
+			s.Equal(addrs, srv.Addrs)
 			checkout, ok := srv.Lab.(*lab.Lab)
 			s.Require().True(ok)
 			s.Equal([]string{"/lab", "state"}, []string{checkout.Dir, checkout.HubState})

@@ -173,6 +173,8 @@ func newServer(
 		Tailnet:  ts,
 		Acting:   cfg.Callers.Acting,
 		Name:     self.Name,
+		Owners:   cfg.Callers.Owners,
+		Addrs:    self.Addrs,
 		Local:    localpeer.Lsof{Runner: runner},
 		Feedback: &feedback.Store{FS: fs, Path: fromLab(cfg.Feedback.Path)},
 		Audit:    audit.New(auditLog),
