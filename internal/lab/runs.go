@@ -38,9 +38,6 @@ import (
 	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
-// randomText makes the random part of the ID of a run. A test replaces it.
-var randomText = rand.Text
-
 // bumpTargets are the targets of `just bump` that are not a VM.
 var bumpTargets = []string{"nats", "controller", "ui", "jaeger", "hub", "vms", "client"}
 
@@ -108,7 +105,8 @@ func (l *Lab) Int(
 	})
 }
 
-// Run reads a run of Bump or Int, with the end of its log.
+// Run reads a run of Bump or Int, with the end of its log, or the record of a
+// command of Exec.
 func (l *Lab) Run(
 	ctx context.Context,
 	id string,
@@ -122,7 +120,7 @@ func (l *Lab) Run(
 
 	// A run writes its end before it stops to be active, so this order never
 	// sees a run that ended as interrupted.
-	active := l.active.Load()
+	_, live := l.live.Load(id)
 	data, err := l.FS.ReadFile(l.runFile(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Run{}, fmt.Errorf("no run %q", id)
@@ -134,10 +132,13 @@ func (l *Lab) Run(
 	if err := json.Unmarshal(data, &run); err != nil {
 		return Run{}, fmt.Errorf("read the run %s: %w", id, err)
 	}
-	if run.Status == StatusRunning && (active == nil || active.ID != id) {
+	if run.Status == StatusRunning && !live {
 		run.Status = StatusInterrupted
 	}
 
+	if run.Log == "" {
+		return run, nil
+	}
 	log, err := l.FS.ReadFile(l.path(run.Log))
 	if err != nil {
 		return Run{}, fmt.Errorf("read the log of the run %s: %w", id, err)
@@ -169,24 +170,13 @@ func (l *Lab) start(
 		}
 	}
 
-	started := l.Now().UTC()
-	// The ID has the time and 50 random bits, so a caller cannot guess it.
-	id := kind + "-" + started.Format("20060102-150405") + "-" + strings.ToLower(randomText()[:10])
-	dir := filepath.Join(".lab", "runs", id)
-	run := Run{
-		ID:       id,
-		Kind:     kind,
-		Session:  in.Session,
-		Targets:  in.Targets,
-		Clients:  in.Clients,
-		Checkout: in.Checkout,
-		Status:   StatusRunning,
-		Started:  started,
-		Log:      filepath.Join(dir, "log"),
+	run, err := l.newRun(kind)
+	if err != nil {
+		return Run{}, err
 	}
-	if err := l.FS.MkdirAll(l.path(dir), 0o700); err != nil {
-		return Run{}, fmt.Errorf("start the run: %w", err)
-	}
+	dir := filepath.Join(".lab", "runs", run.ID)
+	run.Session, run.Targets, run.Clients, run.Checkout = in.Session, in.Targets, in.Clients, in.Checkout
+	run.Log = filepath.Join(dir, "log")
 	log, err := l.FS.OpenFile(l.path(run.Log), os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return Run{}, fmt.Errorf("start the run: %w", err)
@@ -195,6 +185,7 @@ func (l *Lab) start(
 		return Run{}, errors.Join(err, log.Close())
 	}
 
+	l.live.Store(run.ID, nil)
 	l.active.Store(&run)
 	// The run continues after the call that started it ends.
 	go l.run(context.WithoutCancel(ctx), run, log, commands(dir), ended)
@@ -234,7 +225,30 @@ func (l *Lab) run(
 	}
 	tracing.End(span, err)
 	l.active.Store(nil)
+	l.live.Delete(run.ID)
 	ended(run)
+}
+
+// randomText makes the random part of the ID of a run. A test replaces it.
+var randomText = rand.Text
+
+// newRun returns a run that starts now, and makes its directory. The ID has
+// the time and 50 random bits, so runs that start at the same time have their
+// own records, and a caller cannot guess the ID of a different one. Mkdir
+// fails when the directory exists, so no run writes over a record.
+func (l *Lab) newRun(
+	kind string,
+) (Run, error) {
+	started := l.Now().UTC()
+	id := kind + "-" + started.Format("20060102-150405") + "-" + strings.ToLower(randomText()[:10])
+	if err := l.FS.MkdirAll(l.path(".lab", "runs"), 0o700); err != nil {
+		return Run{}, fmt.Errorf("start the run: %w", err)
+	}
+	if err := l.FS.Mkdir(l.path(".lab", "runs", id), 0o700); err != nil {
+		return Run{}, fmt.Errorf("start the run: %w", err)
+	}
+
+	return Run{ID: id, Kind: kind, Status: StatusRunning, Started: started}, nil
 }
 
 // writeRun replaces the record of a run in one step, so a reader never sees a

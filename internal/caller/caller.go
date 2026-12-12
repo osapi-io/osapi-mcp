@@ -22,6 +22,8 @@
 // server: a peer of the tailnet, or a process of this machine on loopback.
 package caller
 
+import "slices"
+
 // Caller is who sent a request.
 type Caller struct {
 	// Login is the login name of the user that owns a tailnet peer, such as
@@ -40,4 +42,20 @@ type Caller struct {
 	Command string `json:"command,omitempty"`
 	// Addr is the address and port that the request came from.
 	Addr string `json:"addr"`
+}
+
+// Same reports whether two requests came from the same caller: the same user
+// and node of the tailnet, or the same process of this machine. The port of
+// Addr is different in each connection, so it does not count. A caller with no
+// node and no user is nobody's.
+func (c Caller) Same(
+	other Caller,
+) bool {
+	return (c.Node != "" || c.LocalUser != "") &&
+		c.Login == other.Login &&
+		c.Node == other.Node &&
+		slices.Equal(c.Tags, other.Tags) &&
+		c.LocalUser == other.LocalUser &&
+		c.PID == other.PID &&
+		c.Command == other.Command
 }
