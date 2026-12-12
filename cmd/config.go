@@ -26,6 +26,9 @@ import (
 
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
+
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // EnvPrefix is the prefix of each environment variable of the config:
@@ -35,12 +38,28 @@ const EnvPrefix = "OSAPI_MCP"
 // Config is the config of serve.
 type Config struct {
 	// Debug logs at debug level.
-	Debug    bool         `mapstructure:"debug"`
-	Lab      LabConfig    `mapstructure:"lab"`
-	Server   ServerConfig `mapstructure:"server"`
-	GitHub   GitHubConfig `mapstructure:"github"`
-	Audit    FileConfig   `mapstructure:"audit"`
-	Feedback FileConfig   `mapstructure:"feedback"`
+	Debug     bool            `mapstructure:"debug"`
+	Lab       LabConfig       `mapstructure:"lab"`
+	Server    ServerConfig    `mapstructure:"server"`
+	GitHub    GitHubConfig    `mapstructure:"github"`
+	Audit     FileConfig      `mapstructure:"audit"`
+	Feedback  FileConfig      `mapstructure:"feedback"`
+	Telemetry TelemetryConfig `mapstructure:"telemetry"`
+	Callers   CallersConfig   `mapstructure:"callers"`
+}
+
+// CallersConfig is what the callers of the tailnet may do. Only the config
+// file has these keys: a list of callers is not one value.
+type CallersConfig struct {
+	// Acting are the callers that may use a tool that changes the lab. With
+	// none, only a process of this machine may use one.
+	Acting []caller.Rule `mapstructure:"acting"`
+}
+
+// TelemetryConfig is what the server tells about itself.
+type TelemetryConfig struct {
+	// Tracing is where the spans go.
+	Tracing tracing.Config `mapstructure:"tracing"`
 }
 
 // LabConfig is where the lab is.
@@ -107,6 +126,18 @@ var settings = []setting{
 		".lab/mcp/feedback.log",
 		"the notes of the feedback tool, from the checkout",
 	},
+	{
+		"telemetry.tracing.otlp_endpoint",
+		"otlp-endpoint",
+		"",
+		"the OTLP gRPC endpoint that gets the spans, such as localhost:4317; empty sends none",
+	},
+	{
+		"telemetry.tracing.tls.enabled",
+		"otlp-tls",
+		false,
+		"connect to the OTLP endpoint with TLS",
+	},
 }
 
 // addFlags adds a flag for each setting of serve. The root command has the
@@ -116,6 +147,8 @@ func addFlags(flags *pflag.FlagSet) {
 		switch v := s.value.(type) {
 		case int:
 			flags.Int(s.flag, v, s.usage)
+		case bool:
+			flags.Bool(s.flag, v, s.usage)
 		default:
 			flags.String(s.flag, fmt.Sprint(v), s.usage)
 		}
@@ -151,6 +184,11 @@ func loadConfig(flags *pflag.FlagSet) (Config, error) {
 	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return Config{}, fmt.Errorf("server.port %d is not from 1 to 65535", c.Server.Port)
+	}
+	for i, rule := range c.Callers.Acting {
+		if err := rule.Validate(); err != nil {
+			return Config{}, fmt.Errorf("callers.acting[%d]: %w", i, err)
+		}
 	}
 
 	return c, nil

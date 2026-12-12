@@ -27,11 +27,22 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // stderrLimit is the most of stderr that an ExitError keeps.
 const stderrLimit = 2048
+
+// waitDelay is how long Run waits for the output after the program ended or
+// the context did. A process that the program started, such as the ssh of a
+// ProxyJump, can keep the output open with no end.
+var waitDelay = 5 * time.Second
 
 // Exec runs each command as a process of this machine.
 type Exec struct{}
@@ -40,8 +51,19 @@ type Exec struct{}
 func (Exec) Run(
 	ctx context.Context,
 	cmd Command,
-) (Result, error) {
+) (res Result, err error) {
+	// The arguments, the environment, the input and the output are not in the
+	// span, because each can have a secret in it.
+	program := filepath.Base(cmd.Name)
+	ctx, span := tracing.Start(
+		ctx,
+		"exec "+program,
+		attribute.String("process.executable.name", program),
+	)
+	defer func() { tracing.End(span, err) }()
+
 	c := exec.CommandContext(ctx, cmd.Name, cmd.Args...)
+	c.WaitDelay = waitDelay
 	c.Dir = cmd.Dir
 	c.Env = append(os.Environ(), cmd.Env...)
 	if cmd.Stdin != nil {
@@ -51,9 +73,19 @@ func (Exec) Run(
 	var stdout, stderr bytes.Buffer
 	c.Stdout = &stdout
 	c.Stderr = &stderr
+	if cmd.Output != nil {
+		c.Stdout, c.Stderr = cmd.Output, cmd.Output
+	}
 
-	err := c.Run()
-	res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	err = c.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The program itself succeeded.
+		err = nil
+	}
+	if c.ProcessState != nil {
+		span.SetAttributes(attribute.Int("process.exit.code", c.ProcessState.ExitCode()))
+	}
+	res = Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && ctx.Err() == nil {

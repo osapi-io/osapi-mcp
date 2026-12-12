@@ -23,6 +23,7 @@
 package audit
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,23 +31,34 @@ import (
 	"time"
 
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // Entry is one call of a tool.
 type Entry struct {
-	Time     time.Time       `json:"time"`
-	Caller   caller.Caller   `json:"caller"`
-	Tool     string          `json:"tool"`
-	Input    json.RawMessage `json:"input,omitempty"`
-	Outcome  string          `json:"outcome"`
-	Error    string          `json:"error,omitempty"`
-	Duration string          `json:"duration"`
+	Time   time.Time       `json:"time"`
+	Caller caller.Caller   `json:"caller"`
+	Tool   string          `json:"tool"`
+	Input  json.RawMessage `json:"input,omitempty"`
+	// Withheld are the names of the arguments whose text is not in Input,
+	// because a caller can write a secret in it.
+	Withheld []string `json:"withheld,omitempty"`
+	// Record names what has the rest of the call: the note that keeps the
+	// withheld text, or the run.
+	Record   string `json:"record,omitempty"`
+	Outcome  string `json:"outcome"`
+	Error    string `json:"error,omitempty"`
+	Duration string `json:"duration,omitempty"`
+	// TraceID is the trace of the call, when the server makes spans.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // The outcomes of an Entry.
 const (
-	OutcomeOK    = "ok"
-	OutcomeError = "error"
+	// OutcomeStarted is a call that is about to change the lab.
+	OutcomeStarted = "started"
+	OutcomeOK      = "ok"
+	OutcomeError   = "error"
 )
 
 // Log writes each entry as one line of JSON. It is safe for each goroutine.
@@ -61,7 +73,13 @@ func New(w io.Writer) *Log {
 }
 
 // Write writes the entry as one line.
-func (l *Log) Write(e Entry) error {
+func (l *Log) Write(
+	ctx context.Context,
+	e Entry,
+) (err error) {
+	_, span := tracing.Start(ctx, "audit.write")
+	defer func() { tracing.End(span, err) }()
+
 	line, err := json.Marshal(e)
 	if err != nil {
 		return fmt.Errorf("audit entry: %w", err)
