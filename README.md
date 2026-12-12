@@ -79,6 +79,8 @@ under launchd.
 
 - The caller of each request comes from Tailscale `WhoIs` on the tailnet, and
   from `lsof` on loopback. A request that neither names gets 403.
+- The server answers only when the host of the URL is an IP address, `localhost`
+  or the tailnet name of its machine. Each other host gets 403.
 - Each call of a tool writes one line of JSON to the audit log. A tool that
   changes the lab writes one before it acts too, and does not act without it.
 - Only a process of the machine of the server may use a tool that changes the
