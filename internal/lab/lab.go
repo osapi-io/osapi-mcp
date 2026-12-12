@@ -20,7 +20,8 @@
 
 // Package lab reads the state of the osapi lab from a checkout of
 // osapi-lab: the lock of the hub, the agents, the builds, the logs of the
-// integration suite and the denials of each VM.
+// integration suite and the denials of each VM. It also takes the lab for a
+// session, and runs the recipes of the checkout that change the lab.
 package lab
 
 import (
@@ -113,15 +114,28 @@ func (l *Lab) ssh(
 		}
 	}
 
-	return l.Runner.Run(ctx, command.Command{
+	return l.Runner.Run(
+		ctx,
+		l.sshCommand(host, script, append([]string{"sh", "-s", "--"}, args...)...),
+	)
+}
+
+// sshCommand is the ssh that runs a command line on a host, with stdin. The
+// shell of the host joins the words of remote and splits them again.
+func (l *Lab) sshCommand(
+	host string,
+	stdin string,
+	remote ...string,
+) command.Command {
+	return command.Command{
 		Name: "ssh",
 		Args: append([]string{
 			"-F", l.path(".lab", "ssh", "config"),
 			"-o", "BatchMode=yes",
 			"-o", "ConnectTimeout=10",
-			host, "sh", "-s", "--",
-		}, args...),
+			host,
+		}, remote...),
 		Dir:   l.Dir,
-		Stdin: []byte(script),
-	})
+		Stdin: []byte(stdin),
+	}
 }

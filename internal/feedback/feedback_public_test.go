@@ -21,6 +21,7 @@
 package feedback_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,9 +33,14 @@ import (
 	"github.com/avfs/avfs/vfs/failfs"
 	"github.com/avfs/avfs/vfs/memfs"
 	"github.com/stretchr/testify/suite"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/osapi-io/osapi-mcp/internal/caller"
 	"github.com/osapi-io/osapi-mcp/internal/feedback"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 const path = "/lab/.lab/mcp/feedback.log"
@@ -47,7 +53,7 @@ func entry(m int) feedback.Entry {
 		Time:     time.Date(2026, 12, 6, 18, m, 0, 0, time.UTC),
 		Caller:   alice,
 		Workflow: "find which VM failed a test",
-		Instead:  "grep of each log in .lab/int",
+		Instead:  "curl -H token:s3cret of each log",
 		Wish:     "int_summary with the failed VMs first",
 		Cost:     "6 commands",
 	}
@@ -93,7 +99,7 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 		wantErr string
 	}{
 		{
-			name: "entries in a file and a directory that did not exist, the newest first",
+			name: "entries in a file and a directory that did not exist, for the user of the server only",
 			fs:   memfs.New(),
 			adds: []feedback.Entry{entry(1), entry(2)},
 			want: []feedback.Entry{entry(2), entry(1)},
@@ -170,22 +176,42 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 			}
 			store := &feedback.Store{FS: tt.fs, Path: path, MaxBytes: tt.maxBytes}
 
+			ctx, spans := s.record()
+
 			var err error
 			for _, e := range tt.adds {
-				err = errors.Join(err, store.Add(e))
+				err = errors.Join(err, store.Add(ctx, e))
 			}
 
+			s.spans(spans, "feedback.add", len(tt.adds), tt.wantErr != "")
 			if tt.wantErr != "" {
 				s.EqualError(err, tt.wantErr)
 
 				return
 			}
 			s.NoError(err)
-			got, err := store.List(10)
+			got, err := store.List(context.Background(), 10)
 			s.NoError(err)
 			s.Equal(tt.want, got.Entries)
+			// A note can have what a caller typed, so only the user of the
+			// server reads it.
+			s.Equal([]string{"-rw-------", "drwx------"}, []string{
+				mode(&s.Suite, tt.fs, path), mode(&s.Suite, tt.fs, filepath.Dir(path)),
+			})
 		})
 	}
+}
+
+// mode returns the mode of a file or a directory, as ls shows it.
+func mode(
+	s *suite.Suite,
+	fs avfs.VFS,
+	name string,
+) string {
+	info, err := fs.Stat(name)
+	s.Require().NoError(err)
+
+	return info.Mode().String()
 }
 
 func (s *FeedbackPublicTestSuite) TestList() {
@@ -246,8 +272,11 @@ func (s *FeedbackPublicTestSuite) TestList() {
 			}
 			store := &feedback.Store{FS: tt.fs, Path: path}
 
-			got, err := store.List(tt.limit)
+			ctx, spans := s.record()
 
+			got, err := store.List(ctx, tt.limit)
+
+			s.spans(spans, "feedback.list", 1, tt.wantErr != "")
 			if tt.wantErr != "" {
 				s.EqualError(err, tt.wantErr)
 
@@ -258,6 +287,35 @@ func (s *FeedbackPublicTestSuite) TestList() {
 			s.Equal(tt.wantSkipped, got.Skipped)
 		})
 	}
+}
+
+// record returns the context of a call of a tool, and what records its spans
+// until the row ends.
+func (s *FeedbackPublicTestSuite) record() (context.Context, *tracetest.SpanRecorder) {
+	spans := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
+	s.T().Cleanup(func() { otel.SetTracerProvider(previous) })
+	ctx, _ := tracing.Root(context.Background(), "tool.feedback")
+
+	return ctx, spans
+}
+
+// spans expects count spans of one name. The last one failed when failed is
+// true, and no other one. No span has the text of a note.
+func (s *FeedbackPublicTestSuite) spans(
+	recorder *tracetest.SpanRecorder,
+	name string,
+	count int,
+	failed bool,
+) {
+	got := recorder.Ended()
+	s.Require().Len(got, count)
+	for i, span := range got {
+		s.Equal(name, span.Name())
+		s.Equal(failed && i == count-1, span.Status().Code == codes.Error)
+	}
+	s.NotContains(fmt.Sprintf("%+v", tracetest.SpanStubsFromReadOnlySpans(got)), "s3cret")
 }
 
 // line returns an entry as the store writes it, with its newline.

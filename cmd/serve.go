@@ -41,6 +41,7 @@ import (
 	"github.com/osapi-io/osapi-mcp/internal/localpeer"
 	"github.com/osapi-io/osapi-mcp/internal/server"
 	"github.com/osapi-io/osapi-mcp/internal/tailnet"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // What serve uses from outside the process. A test replaces them.
@@ -110,6 +111,12 @@ func serve(
 	}
 	defer func() { _ = f.Close() }()
 
+	stopTracing, err := tracing.Init(ctx, cfg.Telemetry.Tracing, buildVersion().GitVersion, logger)
+	if err != nil {
+		return err
+	}
+	defer stopTracing()
+
 	ts := newTailnet()
 	addrs, err := ts.Addrs(ctx)
 	if err != nil {
@@ -118,9 +125,16 @@ func serve(
 
 	runner := command.Exec{}
 	srv := &server.Server{
-		Lab:      &lab.Lab{Dir: dir, FS: fs, Runner: runner, HubState: cfg.Lab.HubState},
+		Lab: &lab.Lab{
+			Dir:      dir,
+			FS:       fs,
+			Runner:   runner,
+			HubState: cfg.Lab.HubState,
+			Now:      time.Now,
+		},
 		GitHub:   github.GitHub{Runner: runner, Owner: cfg.GitHub.Owner},
 		Tailnet:  ts,
+		Acting:   cfg.Callers.Acting,
 		Local:    localpeer.Lsof{Runner: runner},
 		Feedback: &feedback.Store{FS: fs, Path: fromLab(cfg.Feedback.Path)},
 		Audit:    audit.New(f),

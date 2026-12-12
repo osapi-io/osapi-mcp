@@ -21,16 +21,19 @@
 package lab
 
 import (
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/avfs/avfs"
 
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 	"github.com/osapi-io/osapi-mcp/internal/command"
 )
 
 // Lab reads the lab from a checkout of osapi-lab: its `.lab` directory, its
 // group_vars, and the hub and the VMs over the SSH config that the lab
-// writes.
+// writes. It changes the lab through the recipes of the checkout.
 type Lab struct {
 	// Dir is the checkout of osapi-lab, where `just` runs.
 	Dir string
@@ -41,6 +44,15 @@ type Lab struct {
 	// HubState is the state directory of the hub, from the home directory
 	// of its user, such as .osapi-lab.
 	HubState string
+	// Now is the clock of the runs.
+	Now func() time.Time
+
+	// act lets one call at a time take or give back the lab, or start a run.
+	act sync.Mutex
+	// active is the run in progress. It is nil when none runs.
+	active atomic.Pointer[Run]
+	// live has the ID of each run and each command that did not end.
+	live sync.Map
 }
 
 // Lock is the holder of the lock of the hub.
@@ -163,4 +175,79 @@ type IntSummary struct {
 	// Dir is the directory of the logs, from the checkout.
 	Dir     string      `json:"dir"`
 	Results []IntResult `json:"results"`
+}
+
+// The kinds of a Run, which are the tools that start them.
+const (
+	KindBump = "bump"
+	KindInt  = "int"
+	KindExec = "vm_exec"
+)
+
+// The statuses of a Run.
+const (
+	StatusRunning = "running"
+	StatusOK      = "ok"
+	StatusFailed  = "failed"
+	// StatusInterrupted is a run whose end the server did not see, because
+	// the server stopped first.
+	StatusInterrupted = "interrupted"
+)
+
+// RunInput is what a run acts on.
+type RunInput struct {
+	// Session is the name of the session that holds the lab.
+	Session string
+	// Targets are the targets of bump, or the VMs of int. Empty is each one.
+	Targets []string
+	// Clients are the clients of int. Empty is cli and sdk.
+	Clients []string
+	// Checkout is the worktree of osapi to build. Empty is the checkout of
+	// the lab.
+	Checkout string
+}
+
+// RecipeError is a recipe that failed, with the end of its output. The output
+// is for the caller, and not for the audit.
+type RecipeError struct {
+	Err    error
+	Output string
+}
+
+// Run is the record of one recipe of the lab that the server runs in the
+// background, or of one command on a VM.
+type Run struct {
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Session  string   `json:"session,omitempty"`
+	Targets  []string `json:"targets,omitempty"`
+	Clients  []string `json:"clients,omitempty"`
+	Checkout string   `json:"checkout,omitempty"`
+	// Command is the command of vm_exec, and Caller is who sent it. Only that
+	// caller gets the command.
+	Command string         `json:"command,omitempty"`
+	Caller  *caller.Caller `json:"caller,omitempty"`
+	// ExitCode is how the command of vm_exec ended.
+	ExitCode *int `json:"exit_code,omitempty"`
+	// Status is running, ok, failed or interrupted.
+	Status  string     `json:"status"`
+	Started time.Time  `json:"started"`
+	Ended   *time.Time `json:"ended,omitempty"`
+	Error   string     `json:"error,omitempty"`
+	// Log is the path of the output of the recipe, from the checkout. The
+	// record of a command has no output.
+	Log string `json:"log,omitempty"`
+	// Tail is the end of the log.
+	Tail string `json:"tail,omitempty"`
+}
+
+// ExecResult is how a command on a VM ended.
+type ExecResult struct {
+	// Record is the ID of the Run that has the command.
+	Record   string `json:"record"    jsonschema:"the ID of the record that has the command, for run_status"`
+	ExitCode int    `json:"exit_code" jsonschema:"the exit code; 124 or 137 is a command that ran for too long, and 255 can be ssh that did not reach the VM"`
+	// Output is stdout and stderr, as the command wrote them.
+	Output string `json:"output" jsonschema:"stdout and stderr, as the command wrote them"`
+	// Truncated is true when the command wrote more than Output has.
+	Truncated bool `json:"truncated,omitempty" jsonschema:"true when the command wrote more than the output has"`
 }
