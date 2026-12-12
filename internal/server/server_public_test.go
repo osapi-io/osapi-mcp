@@ -131,10 +131,21 @@ func (s *serverSuite) TearDownSubTest() {
 	s.stop()
 }
 
+// reporter ends the test binary at an unexpected call of a mock. The call is
+// in a goroutine of the server, where FailNow of testing.T ends only the
+// goroutine, and the client then waits for an answer that never comes.
+type reporter struct {
+	*testing.T
+}
+
+func (r reporter) Fatalf(format string, args ...any) {
+	panic(fmt.Sprintf(format, args...))
+}
+
 // start starts the server and connects a client, with an audit log that
 // fails each write when failAudit is true.
 func (s *serverSuite) start(failAudit bool) {
-	ctrl := gomock.NewController(s.T())
+	ctrl := gomock.NewController(reporter{s.T()})
 	s.lab = mocks.NewMockLab(ctrl)
 	s.gh = mocks.NewMockGitHub(ctrl)
 	s.feedback = mocks.NewMockFeedback(ctrl)
@@ -539,6 +550,19 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					"does not match regular expression",
 					"pr_status",
 					`{"names":["repo","number"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a name of 201 characters has no value in its line",
+			check: func() {
+				s.refused(
+					"denials",
+					`{"vms":["`+strings.Repeat("a", 201)+`"]}`,
+					"does not match regular expression",
+					"denials",
+					`{"names":["vms"],"others":0}`,
 					mismatch,
 				)
 			},
