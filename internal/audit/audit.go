@@ -34,13 +34,18 @@ import (
 
 // Entry is one call of a tool.
 type Entry struct {
-	Time     time.Time       `json:"time"`
-	Caller   caller.Caller   `json:"caller"`
-	Tool     string          `json:"tool"`
-	Input    json.RawMessage `json:"input,omitempty"`
-	Outcome  string          `json:"outcome"`
-	Error    string          `json:"error,omitempty"`
-	Duration string          `json:"duration"`
+	Time   time.Time       `json:"time"`
+	Caller caller.Caller   `json:"caller"`
+	Tool   string          `json:"tool"`
+	Input  json.RawMessage `json:"input,omitempty"`
+	// Withheld are the names of the arguments whose text is not in Input,
+	// because a caller can write a secret in it.
+	Withheld []string `json:"withheld,omitempty"`
+	// Record names what keeps the withheld text.
+	Record   string `json:"record,omitempty"`
+	Outcome  string `json:"outcome"`
+	Error    string `json:"error,omitempty"`
+	Duration string `json:"duration"`
 }
 
 // The outcomes of an Entry.

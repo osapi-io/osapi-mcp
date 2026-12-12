@@ -38,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
@@ -73,9 +74,17 @@ type Server struct {
 	// Now is the clock of the audit and of the times that a tool reads.
 	Now func() time.Time
 
-	// arguments has the names of the arguments of each tool. Handler fills
-	// it before a request comes.
-	arguments map[string][]string
+	// arguments has the arguments of each tool. Handler fills it before a
+	// request comes.
+	arguments map[string][]argument
+}
+
+// argument is one argument of a tool.
+type argument struct {
+	name string
+	// text is true for free text, such as a note, which the audit line does
+	// not have. The field of the input has the tag `audit:"text"`.
+	text bool
 }
 
 // Handler returns the HTTP handler of the server: MCP over streamable
@@ -86,7 +95,7 @@ func (s *Server) Handler() http.Handler {
 		Logger:       s.Logger,
 	})
 	srv.AddReceivingMiddleware(s.auditCalls)
-	s.arguments = map[string][]string{}
+	s.arguments = map[string][]argument{}
 	s.addLabStatus(srv)
 	s.addIntSummary(srv)
 	s.addDenials(srv)
@@ -186,18 +195,36 @@ func isLoopback(remoteAddr string) bool {
 // handler is the body of a tool: its typed input, its typed output.
 type handler[In, Out any] func(ctx context.Context, in In) (Out, error)
 
-// addTool adds a tool that runs h.
+// namePattern is the shape of an argument that names a thing, such as a VM, a
+// repository, a path or a time. The audit line has each of these, so a
+// sentence or a command does not match: it has a space or a quote.
+const namePattern = `^[A-Za-z0-9._/:+-]{0,200}$`
+
+// addTool adds a tool that runs h. An argument that is a string and not free
+// text must have the shape of a name.
 func addTool[In, Out any](
 	s *Server,
 	srv *mcp.Server,
 	tool *mcp.Tool,
 	h handler[In, Out],
 ) {
-	s.arguments[tool.Name] = []string{}
+	// mcp.AddTool does not permit a type with no schema, so a type that has
+	// none does not start the server.
+	schema, _ := jsonschema.For[In](nil) //nolint:errcheck
+	s.arguments[tool.Name] = []argument{}
 	for _, field := range reflect.VisibleFields(reflect.TypeFor[In]()) {
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		s.arguments[tool.Name] = append(s.arguments[tool.Name], name)
+		arg := argument{name: name, text: field.Tag.Get("audit") == "text"}
+		s.arguments[tool.Name] = append(s.arguments[tool.Name], arg)
+		value := schema.Properties[name]
+		if value.Items != nil {
+			value = value.Items
+		}
+		if value.Type == "string" && !arg.text {
+			value.Pattern = namePattern
+		}
 	}
+	tool.InputSchema = schema
 	mcp.AddTool(srv, tool, func(
 		ctx context.Context,
 		_ *mcp.CallToolRequest,
@@ -240,14 +267,16 @@ func (s *Server) auditCalls(
 			Time:     start.UTC(),
 			Caller:   c.caller,
 			Tool:     toolReq.Params.Name,
-			Input:    toolReq.Params.Arguments,
+			Record:   c.record,
 			Outcome:  audit.OutcomeOK,
 			Duration: s.Now().Sub(start).String(),
 		}
 		if callErr != nil {
 			entry.Outcome, entry.Error = audit.OutcomeError, callErr.Error()
 		}
-		if !c.ran {
+		if c.ran {
+			entry.Input, entry.Withheld = s.accepted(toolReq.Params)
+		} else {
 			entry.Tool, entry.Input, entry.Error = s.refused(toolReq.Params)
 		}
 		if auditErr := s.Audit.Write(entry); auditErr != nil {
@@ -259,6 +288,27 @@ func (s *Server) auditCalls(
 
 		return res, err
 	}
+}
+
+// accepted returns the input for the audit line of a call that reached its
+// tool, and the names of the arguments whose text it leaves out.
+func (s *Server) accepted(
+	params *mcp.CallToolParamsRaw,
+) (json.RawMessage, []string) {
+	// The schema permitted the arguments, so they are an object or absent.
+	values := map[string]json.RawMessage{}
+	_ = json.Unmarshal(params.Arguments, &values) //nolint:errcheck
+	var withheld []string
+	for _, arg := range s.arguments[params.Name] {
+		if _, ok := values[arg.name]; ok && arg.text {
+			delete(values, arg.name)
+			withheld = append(withheld, arg.name)
+		}
+	}
+	// The values came from JSON, so they always marshal.
+	data, _ := json.Marshal(values) //nolint:errcheck
+
+	return data, withheld
 }
 
 // refusedInput is the input in the audit line of a refused call.
@@ -288,9 +338,9 @@ func (s *Server) refused(
 		return params.Name, nil, mismatch
 	}
 	in := refusedInput{Names: []string{}}
-	for _, name := range known {
-		if _, ok := values[name]; ok {
-			in.Names = append(in.Names, name)
+	for _, arg := range known {
+		if _, ok := values[arg.name]; ok {
+			in.Names = append(in.Names, arg.name)
 		}
 	}
 	in.Others = len(values) - len(in.Names)
@@ -305,6 +355,8 @@ type call struct {
 	caller caller.Caller
 	// ran is true when the call reached its tool.
 	ran bool
+	// record names what the tool wrote that keeps the text of the call.
+	record string
 }
 
 // callKey is the key of the call in the context of a tool.
