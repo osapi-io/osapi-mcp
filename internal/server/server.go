@@ -21,8 +21,8 @@
 // Package server is the MCP server of the lab: the tools that read and run
 // the lab, over streamable HTTP, for callers on the tailnet and processes of
 // this machine on loopback. Each request names its caller, through the local
-// API of Tailscale or the OS, and each call of a
-// tool writes one line of audit.
+// API of Tailscale or the OS, and each call of a tool writes one line of
+// audit.
 package server
 
 import (
@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ import (
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
@@ -66,6 +68,9 @@ type Server struct {
 	// Local names a caller on loopback: a process of this machine, such as
 	// an agent that runs beside the server.
 	Local Identifier
+	// Acting names the callers of the tailnet that may use a tool that changes
+	// the lab. A process of this machine may always use one.
+	Acting []caller.Rule
 	// Feedback keeps what the agents say would help them.
 	Feedback Feedback
 	Audit    *audit.Log
@@ -103,6 +108,10 @@ func (s *Server) Handler() http.Handler {
 	s.addPRStatus(srv)
 	s.addFeedback(srv)
 	s.addFeedbackList(srv)
+	s.addLabSession(srv)
+	s.addBump(srv)
+	s.addInt(srv)
+	s.addRunStatus(srv)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
@@ -154,6 +163,8 @@ const instructions = `The tools of the osapi lab: a hub with the controller of o
 	`int_summary reads the result of the integration suite, split into new and known failures. ` +
 	`denials reads SELinux and AppArmor denials on the VMs. pr_status tells if a pull request ` +
 	`of osapi-io can merge: its review labels, the review comments that name its head, and its checks. ` +
+	`To test a build, take the lab with lab_session, start bump and then int, read each with run_status ` +
+	`and int_summary, and give the lab back with lab_session. ` +
 	`When a workflow of the lab is slow, or you run commands for want of a tool, record it with feedback: ` +
 	`the owner reads feedback_list to decide the next tools. ` +
 	`No tool removes the lab or changes its security settings: a person does that.`
@@ -228,14 +239,102 @@ func addTool[In, Out any](
 	tool.InputSchema = schema
 	mcp.AddTool(srv, tool, func(
 		ctx context.Context,
-		_ *mcp.CallToolRequest,
+		req *mcp.CallToolRequest,
 		in In,
 	) (*mcp.CallToolResult, Out, error) {
-		callFrom(ctx).ran = true
+		c := callFrom(ctx)
+		c.ran = true
+		c.input, c.withheld = s.accepted(req.Params)
 		out, err := h(ctx, in)
 
 		return nil, out, err
 	})
+}
+
+// mayAct reports whether a caller may use a tool that changes the lab: a
+// process of this machine, or a caller that Acting names.
+func (s *Server) mayAct(
+	c caller.Caller,
+) bool {
+	return c.LocalUser != "" ||
+		slices.ContainsFunc(s.Acting, func(r caller.Rule) bool { return r.Match(c) })
+}
+
+// errNotListed is the refusal of an acting tool to a caller that may not act.
+var errNotListed = errors.New(
+	"this tool changes the lab: only a process of the machine of the server, or a caller that " +
+		"callers.acting of its config lists, may use it",
+)
+
+// addActingTool adds a tool that changes the lab. It refuses a caller that may
+// not act, before the tool does anything. Its audit line is the only
+// record of who changed it, so it writes one line before h runs too, with the
+// outcome started, and h does not run when that line cannot be written.
+func addActingTool[In, Out any](
+	s *Server,
+	srv *mcp.Server,
+	tool *mcp.Tool,
+	h handler[In, Out],
+) {
+	tool.Description += " It changes the lab, and the audit log names you as the caller. Only a process of the " +
+		"machine of the server, or a caller that its config lists, may use it."
+	tool.Annotations = &mcp.ToolAnnotations{DestructiveHint: new(true)}
+	addTool(s, srv, tool, func(
+		ctx context.Context,
+		in In,
+	) (Out, error) {
+		c := callFrom(ctx)
+		if !s.mayAct(c.caller) {
+			var zero Out
+
+			return zero, errNotListed
+		}
+		if err := s.Audit.Write(ctx, audit.Entry{
+			Time:     s.Now().UTC(),
+			Caller:   c.caller,
+			Tool:     tool.Name,
+			Input:    c.input,
+			Withheld: c.withheld,
+			Outcome:  audit.OutcomeStarted,
+			TraceID:  tracing.ID(ctx),
+		}); err != nil {
+			var zero Out
+
+			return zero, err
+		}
+
+		return h(ctx, in)
+	})
+}
+
+// auditEnd returns the function that writes the audit line of the end of a
+// run, with the caller and the input of the call that started it.
+func (s *Server) auditEnd(
+	ctx context.Context,
+) func(lab.Run) {
+	c := callFrom(ctx)
+	// The call ends before the run does.
+	ctx = context.WithoutCancel(ctx)
+
+	return func(run lab.Run) {
+		entry := audit.Entry{
+			Time:     run.Started,
+			Caller:   c.caller,
+			Tool:     run.Kind,
+			Input:    c.input,
+			Withheld: c.withheld,
+			Record:   run.ID,
+			Outcome:  audit.OutcomeOK,
+			Duration: run.Ended.Sub(run.Started).String(),
+			TraceID:  tracing.ID(ctx),
+		}
+		if run.Error != "" {
+			entry.Outcome, entry.Error = audit.OutcomeError, run.Error
+		}
+		if err := s.Audit.Write(ctx, entry); err != nil {
+			s.Logger.Error("the end of a run has no audit line", "run", run.ID, "error", err)
+		}
+	}
 }
 
 // auditCalls is the middleware that makes one span and writes one line of
@@ -275,6 +374,8 @@ func (s *Server) auditCalls(
 			Time:     start.UTC(),
 			Caller:   c.caller,
 			Tool:     toolReq.Params.Name,
+			Input:    c.input,
+			Withheld: c.withheld,
 			Record:   c.record,
 			Outcome:  audit.OutcomeOK,
 			Duration: s.Now().Sub(start).String(),
@@ -283,9 +384,13 @@ func (s *Server) auditCalls(
 		if callErr != nil {
 			entry.Outcome, entry.Error = audit.OutcomeError, callErr.Error()
 		}
-		if c.ran {
-			entry.Input, entry.Withheld = s.accepted(toolReq.Params)
-		} else {
+		var recipeErr *lab.RecipeError
+		if errors.As(callErr, &recipeErr) {
+			// The caller gets the output of the recipe, and the line does not.
+			// Err has only the program and its exit code.
+			entry.Error = recipeErr.Err.Error()
+		}
+		if !c.ran {
 			entry.Tool, entry.Input, entry.Error = s.refused(toolReq.Params)
 		}
 		auditErr := s.Audit.Write(ctx, entry)
@@ -369,7 +474,11 @@ type call struct {
 	caller caller.Caller
 	// ran is true when the call reached its tool.
 	ran bool
-	// record names what the tool wrote that keeps the text of the call.
+	// input and withheld are what accepted returns, when the call ran.
+	input    json.RawMessage
+	withheld []string
+	// record names what the tool wrote that has the rest of the call: the
+	// note that keeps its text, or the run that it started.
 	record string
 }
 

@@ -21,12 +21,14 @@
 package command_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 	"go.opentelemetry.io/otel"
@@ -50,6 +52,9 @@ func TestExecPublicTestSuite(t *testing.T) {
 func (s *ExecPublicTestSuite) TestRun() {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+	limited, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	defer command.SetWaitDelay(200 * time.Millisecond)()
 
 	// The attributes of a span: the program, its exit code, and the type of
 	// the error.
@@ -70,6 +75,8 @@ func (s *ExecPublicTestSuite) TestRun() {
 		outside bool
 		// wantSpan are the attributes of the span of the command.
 		wantSpan []attribute.KeyValue
+		// wantOutput is what Output gets, when it is set.
+		wantOutput string
 	}{
 		{
 			name:       "the output of a program that succeeds",
@@ -151,6 +158,38 @@ func (s *ExecPublicTestSuite) TestRun() {
 			wantSpan: []attribute.KeyValue{sh, exit(1), failed},
 		},
 		{
+			name: "Output gets stdout and stderr, and the error has none",
+			ctx:  context.Background(),
+			cmd: command.Command{
+				Name: "sh",
+				Args: []string{"-c", "echo out; echo bad >&2; exit 4"},
+			},
+			wantCode:   4,
+			wantErr:    "sh exited 4",
+			wantExit:   true,
+			wantOutput: "out\nbad\n",
+			wantSpan:   []attribute.KeyValue{sh, exit(4), failed},
+		},
+		{
+			name: "a process that keeps the output of a program that succeeded does not hold the call",
+			ctx:  context.Background(),
+			cmd: command.Command{
+				Name: "sh", Args: []string{"-c", "echo out; sleep 20 &"},
+			},
+			wantStdout: "out\n",
+			wantSpan:   []attribute.KeyValue{sh, exit(0)},
+		},
+		{
+			name: "a process that keeps the output of a program that the limit stopped does not hold the call",
+			ctx:  limited,
+			cmd: command.Command{
+				Name: "sh", Args: []string{"-c", "echo out; sleep 20 & sleep 20"},
+			},
+			wantStdout: "out\n",
+			wantErr:    "context deadline exceeded",
+			wantSpan:   []attribute.KeyValue{sh, exit(-1), notStarted},
+		},
+		{
 			name:    "a program that is not on PATH",
 			ctx:     context.Background(),
 			cmd:     command.Command{Name: "lab-no-such-program"},
@@ -179,8 +218,16 @@ func (s *ExecPublicTestSuite) TestRun() {
 				ctx, _ = tracing.Root(ctx, "tool.denials")
 			}
 
-			res, err := command.Exec{}.Run(ctx, tt.cmd)
+			var output bytes.Buffer
+			if tt.wantOutput != "" {
+				tt.cmd.Output = &output
+			}
 
+			start := time.Now()
+			res, err := command.Exec{}.Run(ctx, tt.cmd)
+			s.Less(time.Since(start), 10*time.Second)
+
+			s.Equal(tt.wantOutput, output.String())
 			if tt.outside {
 				s.Empty(spans.Ended())
 			} else {
