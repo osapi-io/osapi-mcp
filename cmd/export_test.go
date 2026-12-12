@@ -67,6 +67,9 @@ func SetListen(fn func(network string, address string) (net.Listener, error)) fu
 	return func() { listen = old }
 }
 
+// NewServer is newServer, which gives each key of the config to the server.
+var NewServer = newServer
+
 // SetGetwd replaces how serve finds the working directory, and returns a
 // func that puts it back.
 func SetGetwd(fn func() (string, error)) func() {
