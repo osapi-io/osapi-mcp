@@ -112,7 +112,7 @@ func (s *LocalPublicTestSuite) TestWhoIs() {
 	}
 }
 
-func (s *LocalPublicTestSuite) TestAddrs() {
+func (s *LocalPublicTestSuite) TestSelf() {
 	v4 := netip.MustParseAddr("100.64.0.1")
 	v6 := netip.MustParseAddr("fd7a:115c:a1e0::1")
 
@@ -120,15 +120,24 @@ func (s *LocalPublicTestSuite) TestAddrs() {
 		name    string
 		status  *ipnstate.Status
 		err     error
-		want    []netip.Addr
+		want    tailnet.Self
 		wantErr string
 	}{
 		{
-			name: "the addresses of this machine",
+			name: "the name and the addresses of this machine",
 			status: &ipnstate.Status{
-				Self: &ipnstate.PeerStatus{TailscaleIPs: []netip.Addr{v4, v6}},
+				Self: &ipnstate.PeerStatus{
+					DNSName: "laptop.example.ts.net.", TailscaleIPs: []netip.Addr{v4, v6},
+				},
 			},
-			want: []netip.Addr{v4, v6},
+			want: tailnet.Self{Name: "laptop.example.ts.net", Addrs: []netip.Addr{v4, v6}},
+		},
+		{
+			name: "a tailnet with no DNS",
+			status: &ipnstate.Status{
+				Self: &ipnstate.PeerStatus{TailscaleIPs: []netip.Addr{v4}},
+			},
+			want: tailnet.Self{Addrs: []netip.Addr{v4}},
 		},
 		{
 			name:    "a machine with no address",
@@ -151,7 +160,7 @@ func (s *LocalPublicTestSuite) TestAddrs() {
 		s.Run(tt.name, func() {
 			s.api.EXPECT().StatusWithoutPeers(gomock.Any()).Return(tt.status, tt.err)
 
-			got, err := tailnet.NewLocalWithAPI(s.api).Addrs(context.Background())
+			got, err := tailnet.NewLocalWithAPI(s.api).Self(context.Background())
 
 			if tt.wantErr != "" {
 				s.EqualError(err, tt.wantErr)

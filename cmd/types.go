@@ -22,14 +22,14 @@ package cmd
 
 import (
 	"context"
-	"net/netip"
 
 	"github.com/osapi-io/osapi-mcp/internal/server"
+	"github.com/osapi-io/osapi-mcp/internal/tailnet"
 )
 
 // Tailnet is the local API of Tailscale: the caller of a request, and the
-// addresses of this machine.
+// name and the addresses of this machine.
 type Tailnet interface {
 	server.Identifier
-	Addrs(ctx context.Context) ([]netip.Addr, error)
+	Self(ctx context.Context) (tailnet.Self, error)
 }

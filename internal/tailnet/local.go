@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"tailscale.com/client/local"
 
@@ -67,17 +68,31 @@ func (l *Local) WhoIs(
 	return c, nil
 }
 
-// Addrs returns the Tailscale addresses of this machine.
-func (l *Local) Addrs(ctx context.Context) ([]netip.Addr, error) {
+// Self is this machine, as its tailnet knows it.
+type Self struct {
+	// Name is the name of the machine in the DNS of the tailnet, such as
+	// laptop.example.ts.net. It is empty when the tailnet has no DNS.
+	Name string
+	// Addrs are the Tailscale addresses of the machine.
+	Addrs []netip.Addr
+}
+
+// Self returns the name and the Tailscale addresses of this machine.
+func (l *Local) Self(
+	ctx context.Context,
+) (Self, error) {
 	st, err := l.api.StatusWithoutPeers(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("tailscale status: %w", err)
+		return Self{}, fmt.Errorf("tailscale status: %w", err)
 	}
 	if st.Self == nil || len(st.Self.TailscaleIPs) == 0 {
-		return nil, errors.New(
+		return Self{}, errors.New(
 			"tailscale status: this machine has no tailnet address; is Tailscale up?",
 		)
 	}
 
-	return st.Self.TailscaleIPs, nil
+	return Self{
+		Name:  strings.TrimSuffix(st.Self.DNSName, "."),
+		Addrs: st.Self.TailscaleIPs,
+	}, nil
 }

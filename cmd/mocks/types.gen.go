@@ -11,10 +11,10 @@ package mocks
 
 import (
 	context "context"
-	netip "net/netip"
 	reflect "reflect"
 
 	caller "github.com/osapi-io/osapi-mcp/internal/caller"
+	tailnet "github.com/osapi-io/osapi-mcp/internal/tailnet"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -42,19 +42,19 @@ func (m *MockTailnet) EXPECT() *MockTailnetMockRecorder {
 	return m.recorder
 }
 
-// Addrs mocks base method.
-func (m *MockTailnet) Addrs(ctx context.Context) ([]netip.Addr, error) {
+// Self mocks base method.
+func (m *MockTailnet) Self(ctx context.Context) (tailnet.Self, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Addrs", ctx)
-	ret0, _ := ret[0].([]netip.Addr)
+	ret := m.ctrl.Call(m, "Self", ctx)
+	ret0, _ := ret[0].(tailnet.Self)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Addrs indicates an expected call of Addrs.
-func (mr *MockTailnetMockRecorder) Addrs(ctx any) *gomock.Call {
+// Self indicates an expected call of Self.
+func (mr *MockTailnetMockRecorder) Self(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Addrs", reflect.TypeOf((*MockTailnet)(nil).Addrs), ctx)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Self", reflect.TypeOf((*MockTailnet)(nil).Self), ctx)
 }
 
 // WhoIs mocks base method.

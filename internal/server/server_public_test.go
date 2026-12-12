@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -290,9 +291,100 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			check: func() {
 				s.tailnet.EXPECT().WhoIs(gomock.Any(), peer.Addr).Return(peer, nil)
 
-				rec := s.post(peer.Addr)
+				rec := s.post(peer.Addr, "100.64.0.1:8765")
 
 				s.Equal(http.StatusOK, rec.Code)
+			},
+		},
+		{
+			name: "a host that is an address, localhost or the name of the machine is served",
+			check: func() {
+				s.tailnet.EXPECT().WhoIs(gomock.Any(), peer.Addr).Return(peer, nil).AnyTimes()
+				want, got := map[string]int{}, map[string]int{}
+				for _, host := range []string{
+					"100.64.0.1", "[fd7a:115c:a1e0::1]:8765", "[fd7a:115c:a1e0::1]", "localhost:8765",
+					"driver.example.ts.net:8765", "Driver.Example.ts.net", "driver:8765",
+				} {
+					want[host], got[host] = http.StatusOK, s.post(peer.Addr, host).Code
+				}
+				s.Equal(want, got)
+			},
+		},
+		{
+			name: "a host that a web page can point at the server is refused before its caller is named",
+			check: func() {
+				// The mock of the tailnet expects no call.
+				want, got := map[string]string{}, map[string]string{}
+				for _, host := range []string{
+					"page.example.com:8765", "page.example.com", "driver.example.ts.net.example.com:8765",
+					"100.64.0.1.example.com", "driver.example.com", "",
+					"xdriver.example.ts.net:8765", "page.localhost:8765",
+				} {
+					rec := s.post(peer.Addr, host)
+					s.Equal(http.StatusForbidden, rec.Code)
+					want[host] = "the host of the URL is not an address or the tailnet name of the lab server\n"
+					got[host] = rec.Body.String()
+				}
+				s.Equal(want, got)
+			},
+		},
+		{
+			name: "a host that a web page can point at the server does not get to a tool that changes the lab",
+			check: func() {
+				desktop := caller.Caller{
+					Login: "alice@example.com",
+					Node:  "desktop",
+					Addr:  "100.64.0.3:51000",
+				}
+				// The config permits this caller, and its session is open.
+				// Thus only the check of the host can refuse the call.
+				take := func(host string) int {
+					req := httptest.NewRequest(http.MethodPost, server.Path, strings.NewReader(
+						`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"lab_session",`+
+							`"arguments":{"action":"take","name":"osapi-1139"}}}`,
+					))
+					req = req.WithContext(context.WithValue(
+						req.Context(),
+						http.LocalAddrContextKey,
+						net.TCPAddrFromAddrPort(netip.MustParseAddrPort("100.64.0.1:8765")),
+					))
+					req.RemoteAddr, req.Host = desktop.Addr, host
+					req.Header.Set("Content-Type", "application/json")
+					req.Header.Set("Accept", "application/json, text/event-stream")
+					req.Header.Set("Mcp-Session-Id", s.session.ID())
+					rec := httptest.NewRecorder()
+					s.http.Config.Handler.ServeHTTP(rec, req)
+
+					return rec.Code
+				}
+
+				// The mocks of the lab and of the tailnet expect no call yet.
+				s.Equal(http.StatusForbidden, take("page.example.com:8765"))
+				s.Empty(s.audit.entries())
+
+				s.tailnet.EXPECT().WhoIs(gomock.Any(), desktop.Addr).Return(desktop, nil)
+				s.lab.EXPECT().TakeSession(gomock.Any(), "osapi-1139").Return(lab.Lock{}, nil)
+				s.Equal(http.StatusOK, take("100.64.0.1:8765"))
+				lines := s.audit.entries()
+				s.Require().Len(lines, 2)
+				s.Equal(audit.OutcomeStarted, lines[0].Outcome)
+				s.Equal(audit.OutcomeOK, lines[1].Outcome)
+			},
+		},
+		{
+			name: "a machine with no tailnet name has no name to serve",
+			check: func() {
+				srv := &server.Server{
+					Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+					Now:    time.Now,
+				}
+				req := httptest.NewRequest(http.MethodPost, server.Path, strings.NewReader("{}"))
+				req.Host = ""
+				rec := httptest.NewRecorder()
+
+				srv.Handler().ServeHTTP(rec, req)
+
+				s.Equal(http.StatusForbidden, rec.Code)
 			},
 		},
 		{
@@ -302,7 +394,7 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					WhoIs(gomock.Any(), "192.0.2.1:51000").
 					Return(caller.Caller{}, errors.New("no match"))
 
-				rec := s.post("192.0.2.1:51000")
+				rec := s.post("192.0.2.1:51000", "100.64.0.1:8765")
 
 				s.Equal(http.StatusForbidden, rec.Code)
 				s.Equal(
@@ -321,6 +413,7 @@ func (s *ServerPublicTestSuite) TestHandler() {
 				rec := httptest.NewRecorder()
 				req := httptest.NewRequest(http.MethodPost, server.Path, strings.NewReader("{}"))
 				req.RemoteAddr = "[::1]:51000"
+				req.Host = "localhost:8765"
 				srv := &server.Server{
 					Local:  local,
 					Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -701,9 +794,12 @@ func (s *ServerPublicTestSuite) refused(
 	s.NotContains(s.audit.text(), "s3cret")
 }
 
-// post sends an initialize request from remoteAddr to the server, and
-// returns the answer.
-func (s *serverSuite) post(remoteAddr string) *httptest.ResponseRecorder {
+// post sends an initialize request from remoteAddr to the tailnet address of
+// the server, with host as its Host, and returns the answer.
+func (s *serverSuite) post(
+	remoteAddr string,
+	host string,
+) *httptest.ResponseRecorder {
 	srv := &server.Server{
 		Lab:      s.lab,
 		GitHub:   s.gh,
@@ -715,12 +811,18 @@ func (s *serverSuite) post(remoteAddr string) *httptest.ResponseRecorder {
 			slog.NewTextHandler(io.Discard, nil),
 		),
 		Version: "test",
+		Name:    "driver.example.ts.net",
 		Now:     func() time.Time { return now },
 	}
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",` +
 		`"capabilities":{},"clientInfo":{"name":"test","version":"test"}}}`
 	req := httptest.NewRequest(http.MethodPost, server.Path, strings.NewReader(body))
-	req.RemoteAddr = remoteAddr
+	req = req.WithContext(context.WithValue(
+		req.Context(),
+		http.LocalAddrContextKey,
+		net.TCPAddrFromAddrPort(netip.MustParseAddrPort("100.64.0.1:8765")),
+	))
+	req.RemoteAddr, req.Host = remoteAddr, host
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	rec := httptest.NewRecorder()
