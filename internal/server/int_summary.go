@@ -31,7 +31,7 @@ import (
 // IntSummaryInput selects the run of the integration suite to read.
 type IntSummaryInput struct {
 	RunID   string   `json:"run_id,omitempty"  jsonschema:"the ID of a run; empty reads the last just int"`
-	VMs     []string `json:"vms,omitempty"     jsonschema:"the VMs or agents to read; empty reads each VM of the lab"`
+	VMs     []string `json:"vms,omitempty"     jsonschema:"the VMs to read; empty reads each VM of the lab"`
 	Clients []string `json:"clients,omitempty" jsonschema:"the clients to read, cli or sdk; empty reads both"`
 }
 

@@ -34,8 +34,7 @@ import (
 // defaultClients are the clients that `just int` runs the suite through.
 var defaultClients = []string{"cli", "sdk"}
 
-// tailLines is the number of lines of a log that a failure with no failed
-// test keeps.
+// tailLines is the number of lines that tail keeps.
 const tailLines = 20
 
 var (
@@ -163,10 +162,19 @@ func (l *Lab) intResult(
 		result.Status = "incomplete"
 	}
 	if result.Status == "fail" && len(failed) == 0 {
-		result.Tail = strings.Join(lines[max(0, len(lines)-tailLines):], "\n")
+		result.Tail = tail(data)
 	}
 
 	return result, nil
+}
+
+// tail returns the last lines of the output of a program.
+func tail(
+	output []byte,
+) string {
+	lines := strings.Split(strings.TrimRight(string(output), "\n"), "\n")
+
+	return strings.Join(lines[max(0, len(lines)-tailLines):], "\n")
 }
 
 // leaves returns the tests that failed and that have no subtest that

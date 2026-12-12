@@ -30,7 +30,7 @@ import (
 	"github.com/osapi-io/osapi-mcp/internal/lab"
 )
 
-// Lab is the part of the lab that the tools read.
+// Lab is the part of the lab that the tools read and change.
 type Lab interface {
 	Lock(ctx context.Context) (lab.Lock, error)
 	Agents(ctx context.Context) ([]lab.Agent, error)
@@ -46,6 +46,28 @@ type Lab interface {
 		vms []string,
 		since time.Time,
 	) ([]lab.VMDenials, error)
+	TakeSession(
+		ctx context.Context,
+		name string,
+	) (lab.Lock, error)
+	GiveBackSession(
+		ctx context.Context,
+		name string,
+	) (lab.Lock, error)
+	Bump(
+		ctx context.Context,
+		in lab.RunInput,
+		ended func(lab.Run),
+	) (lab.Run, error)
+	Int(
+		ctx context.Context,
+		in lab.RunInput,
+		ended func(lab.Run),
+	) (lab.Run, error)
+	Run(
+		ctx context.Context,
+		id string,
+	) (lab.Run, error)
 }
 
 // Identifier names the caller at a remote address: Tailscale for a peer of

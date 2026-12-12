@@ -28,9 +28,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,8 +115,11 @@ type serverSuite struct {
 	tailnet  *mocks.MockIdentifier
 	local    *mocks.MockIdentifier
 	audit    *auditWriter
-	http     *httptest.Server
-	session  *mcp.ClientSession
+	logs     *bytes.Buffer
+	// who is the caller that the server names. A row can make it a peer.
+	who     caller.Caller
+	http    *httptest.Server
+	session *mcp.ClientSession
 }
 
 func (s *serverSuite) SetupSubTest() {
@@ -134,9 +139,12 @@ func (s *serverSuite) start(failAudit bool) {
 	s.feedback = mocks.NewMockFeedback(ctrl)
 	s.tailnet = mocks.NewMockIdentifier(ctrl)
 	s.local = mocks.NewMockIdentifier(ctrl)
-	s.local.EXPECT().WhoIs(gomock.Any(), gomock.Any()).Return(alice, nil).AnyTimes()
+	s.who = alice
+	s.local.EXPECT().WhoIs(gomock.Any(), gomock.Any()).AnyTimes().
+		DoAndReturn(func(context.Context, string) (caller.Caller, error) { return s.who, nil })
 	s.audit = &auditWriter{fail: failAudit}
 	otel.SetTracerProvider(noop.NewTracerProvider())
+	s.logs = &bytes.Buffer{}
 
 	srv := &server.Server{
 		Lab:      s.lab,
@@ -144,10 +152,13 @@ func (s *serverSuite) start(failAudit bool) {
 		Feedback: s.feedback,
 		Tailnet:  s.tailnet,
 		Local:    s.local,
+		Acting:   []caller.Rule{{Node: "desktop", Login: "alice@example.com"}},
 		Audit:    audit.New(s.audit),
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Version:  "test",
-		Now:      func() time.Time { return now },
+		Logger: slog.New(
+			slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelError}),
+		),
+		Version: "test",
+		Now:     func() time.Time { return now },
 	}
 	s.http = httptest.NewServer(srv.Handler())
 
@@ -180,6 +191,31 @@ func (s *serverSuite) call(
 	s.Require().NoError(err)
 
 	return res, string(out)
+}
+
+// setFail makes each next write to the log fail, or not.
+func (w *auditWriter) setFail(fail bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.fail = fail
+}
+
+// line is an audit line of alice, on the clock of the tests.
+func line(
+	tool string,
+	input string,
+	outcome string,
+	errText string,
+) audit.Entry {
+	e := audit.Entry{
+		Time: now, Caller: alice, Tool: tool, Input: json.RawMessage(input),
+		Outcome: outcome, Error: errText, Duration: "0s",
+	}
+	if outcome == audit.OutcomeStarted {
+		e.Duration = ""
+	}
+
+	return e
 }
 
 // text returns the text of a result, such as the message of an error.
@@ -220,23 +256,32 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			check: func() {
 				res, err := s.session.ListTools(context.Background(), nil)
 				s.Require().NoError(err)
-				// Each tool only reads, but feedback, which only adds a
-				// note: it says that it destroys nothing.
-				readOnly := map[string]bool{}
+				// A tool only reads, or adds a note and destroys nothing, or
+				// changes the lab and says so.
+				kinds := map[string]string{}
 				for _, t := range res.Tools {
-					readOnly[t.Name] = t.Annotations.ReadOnlyHint
-					if !t.Annotations.ReadOnlyHint {
-						s.Equal(new(false), t.Annotations.DestructiveHint)
+					switch {
+					case t.Annotations.ReadOnlyHint:
+						kinds[t.Name] = "reads"
+					case *t.Annotations.DestructiveHint:
+						kinds[t.Name] = "changes the lab"
+						s.Contains(t.Description, "It changes the lab, and the audit log names you")
+					default:
+						kinds[t.Name] = "adds a note"
 					}
 				}
-				s.Equal(map[string]bool{
-					"lab_status":    true,
-					"int_summary":   true,
-					"denials":       true,
-					"pr_status":     true,
-					"feedback":      false,
-					"feedback_list": true,
-				}, readOnly)
+				s.Equal(map[string]string{
+					"lab_status":    "reads",
+					"int_summary":   "reads",
+					"denials":       "reads",
+					"pr_status":     "reads",
+					"feedback":      "adds a note",
+					"feedback_list": "reads",
+					"lab_session":   "changes the lab",
+					"bump":          "changes the lab",
+					"int":           "changes the lab",
+					"run_status":    "reads",
+				}, kinds)
 			},
 		},
 		{
@@ -311,6 +356,43 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					Time: now, Caller: alice, Tool: "int_summary", Input: json.RawMessage(`{}`),
 					Outcome: audit.OutcomeOK, Duration: "0s",
 				}}, s.audit.entries())
+			},
+		},
+		{
+			name:  "each tool that changes the lab refuses a peer that the config does not list",
+			check: s.refusesPeer,
+		},
+		{
+			name: "a tool that changes the lab runs for a peer that the config lists",
+			check: func() {
+				s.who = caller.Caller{
+					Node:  "desktop",
+					Login: "alice@example.com",
+					Addr:  "100.64.0.4:51000",
+				}
+				s.lab.EXPECT().
+					TakeSession(gomock.Any(), "osapi-1139").
+					Return(lab.Lock{Held: true}, nil)
+
+				res, _ := s.call(
+					"lab_session",
+					map[string]any{"action": "take", "name": "osapi-1139"},
+				)
+
+				s.False(res.IsError)
+			},
+		},
+		{
+			name: "a tool that changes the lab does not run when its line cannot be written",
+			check: func() {
+				s.stop()
+				s.start(true)
+
+				// The mock of the lab expects no call.
+				res, _ := s.call("bump", map[string]any{"session": "osapi-1139"})
+
+				s.True(res.IsError)
+				s.Equal("bump: write audit entry: disk full", text(res))
 			},
 		},
 		{
@@ -410,6 +492,34 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			},
 		},
 		{
+			name: "the three audit lines of a run have the trace of its call, also after the call",
+			check: func() {
+				spans := s.record()
+				var ended func(lab.Run)
+				s.lab.EXPECT().Bump(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ lab.RunInput, f func(lab.Run)) (lab.Run, error) {
+						ended = f
+
+						return lab.Run{ID: "bump-1", Kind: "bump"}, nil
+					})
+
+				s.call("bump", map[string]any{"session": "osapi-1139"})
+				ended(lab.Run{ID: "bump-1", Kind: "bump", Started: now, Ended: &now})
+
+				names := make([]string, 0, 4)
+				for _, span := range spans.Ended() {
+					names = append(names, span.Name())
+				}
+				s.Equal([]string{"audit.write", "audit.write", "tool.bump", "audit.write"}, names)
+				id := spans.Ended()[2].SpanContext().TraceID().String()
+				ids := make([]string, 0, 3)
+				for _, e := range s.audit.entries() {
+					ids = append(ids, e.TraceID)
+				}
+				s.Equal([]string{id, id, id}, ids)
+			},
+		},
+		{
 			name: "no span has a secret that the caller wrote or that an error repeats",
 			check: func() {
 				spans := s.record()
@@ -479,6 +589,56 @@ func (s *ServerPublicTestSuite) TestHandler() {
 	for _, tt := range tests {
 		s.Run(tt.name, tt.check)
 	}
+}
+
+// refusesPeer calls each tool that does not only read, as a peer that the
+// config does not list. A new tool fails here until it is in one of the two
+// lists, so nobody can add a tool that acts and forget the check.
+func (s *ServerPublicTestSuite) refusesPeer() {
+	// These tools are open to each caller: they change nothing in the lab.
+	open := []string{
+		"lab_status",
+		"int_summary",
+		"denials",
+		"pr_status",
+		"feedback",
+		"feedback_list",
+		"run_status",
+	}
+	// These tools act. The arguments are ones that the tool accepts, so only
+	// the check of the caller can refuse the call.
+	acting := map[string]string{
+		"lab_session": `{"action":"take","name":"osapi-1139"}`,
+		"bump":        `{"session":"osapi-1139"}`,
+		"int":         `{"session":"osapi-1139"}`,
+	}
+	const refusal = "this tool changes the lab: only a process of the machine of the server, or a caller " +
+		"that callers.acting of its config lists, may use it"
+	// The mock answers, so a tool with no check fails the row at once.
+	s.lab.EXPECT().TakeSession(gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().Bump(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.lab.EXPECT().Int(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	s.who = peer
+	tools, err := s.session.ListTools(context.Background(), nil)
+	s.Require().NoError(err)
+
+	names, want := make([]string, 0, len(tools.Tools)), []audit.Entry{}
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+		if slices.Contains(open, tool.Name) {
+			continue
+		}
+		res, _ := s.call(tool.Name, json.RawMessage(acting[tool.Name]))
+		s.True(res.IsError)
+		s.Equal(refusal, text(res))
+		want = append(want, audit.Entry{
+			Time: now, Caller: peer, Tool: tool.Name, Input: json.RawMessage(acting[tool.Name]),
+			Outcome: audit.OutcomeError, Error: refusal, Duration: "0s",
+		})
+	}
+	s.ElementsMatch(append(slices.Collect(maps.Keys(acting)), open...), names)
+	// One line for each, and none with the outcome started.
+	s.Equal(want, s.audit.entries())
 }
 
 // record makes the server record its spans until the row ends.

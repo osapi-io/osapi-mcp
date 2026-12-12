@@ -27,6 +27,7 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
@@ -44,6 +45,15 @@ type Config struct {
 	Audit     FileConfig      `mapstructure:"audit"`
 	Feedback  FileConfig      `mapstructure:"feedback"`
 	Telemetry TelemetryConfig `mapstructure:"telemetry"`
+	Callers   CallersConfig   `mapstructure:"callers"`
+}
+
+// CallersConfig is what the callers of the tailnet may do. Only the config
+// file has these keys: a list of callers is not one value.
+type CallersConfig struct {
+	// Acting are the callers that may use a tool that changes the lab. With
+	// none, only a process of this machine may use one.
+	Acting []caller.Rule `mapstructure:"acting"`
 }
 
 // TelemetryConfig is what the server tells about itself.
@@ -174,6 +184,11 @@ func loadConfig(flags *pflag.FlagSet) (Config, error) {
 	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return Config{}, fmt.Errorf("server.port %d is not from 1 to 65535", c.Server.Port)
+	}
+	for i, rule := range c.Callers.Acting {
+		if err := rule.Validate(); err != nil {
+			return Config{}, fmt.Errorf("callers.acting[%d]: %w", i, err)
+		}
 	}
 
 	return c, nil
