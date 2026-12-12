@@ -47,7 +47,7 @@ go-generate-check:
     set -euo pipefail
     generated() {
         find . \( -path ./.worktrees -o -path ./.git \) -prune -o \
-            -type f -name '*.gen.go' -print | sort | xargs shasum
+            -type f \( -name '*.gen.go' -o -name '*.gen_test.go' \) -print | sort | xargs shasum
     }
     before=$(generated)
     go generate ./...
