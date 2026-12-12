@@ -43,8 +43,9 @@ mise install
 ### Coding agents
 
 This repository works with any coding agent that reads `AGENTS.md`. `CLAUDE.md`
-only points to `AGENTS.md`. Prepare your agent as its documentation tells you.
-This repository does not need a plugin or an extension.
+points to `AGENTS.md` and to the osapi-io constitution. Prepare your agent as
+its documentation tells you. This repository does not need a plugin or an
+extension.
 
 ## Setup
 
@@ -81,7 +82,8 @@ holds. Put the files of a directory in a list under it. -->
 
 ## Code style
 
-[gofumpt] formats the Go code. [golangci-lint] examines the Go code for
+`just go-fmt` formats the Go code with the formatters that `.golangci.yml`
+enables. [golangci-lint] runs them, and it also examines the Go code for
 problems. CI makes sure that both pass.
 
 ```bash
@@ -91,9 +93,9 @@ just go-vet         # Run linter
 just go-dead-check  # Fail on functions that nothing reaches
 ```
 
-`.golangci.yml` lists the linters that run. Read the list there. A copy of the
-list in a page becomes incorrect when the configuration changes. Formatting does
-not apply to generated files (`*.gen.go`, `*.pb.go`).
+`.golangci.yml` lists the linters and the formatters that run. Read the lists
+there. A copy of a list in a page becomes incorrect when the configuration
+changes. Formatting does not apply to generated files (`*.gen.go`, `*.pb.go`).
 
 Do not write `//nolint:revive`. It hides a problem and does not fix it. Fix the
 name or the code. When a name must be different in an API, give it an explicit
@@ -299,9 +301,9 @@ target. Change the two together. Put the Codecov settings only in
 fails. The `threshold` of `.github/codecov.yml` absorbs the rounding of Codecov
 only. `just go-unit-cov-check` is the exact gate at the target.
 
-`.coverignore` leaves out only code that no test is for, such as the generated
-mocks and the examples. Do not add a file to it to make the total reach the
-target. Write a test.
+`.coverignore` names the code that the total does not count, such as the
+generated mocks or the examples. Do not add a file to it to make the total reach
+the target. Write a test.
 
 ### Test file conventions
 
@@ -330,8 +332,8 @@ target. Write a test.
 
 ## Before you commit
 
-Run `just ready` before you commit. It makes sure that generated code, package
-documentation, format and lint are current:
+Run `just ready` before you commit. It corrects what a tool can correct, such as
+the format of each file:
 
 ```bash
 just ready
@@ -402,7 +404,6 @@ Open a [Discussion] on GitHub.
 [conventional commits]: https://www.conventionalcommits.org
 [discussion]: https://github.com/osapi-io/osapi-mcp/discussions
 [go]: https://go.dev
-[gofumpt]: https://github.com/mvdan/gofumpt
 [golangci-lint]: https://golangci-lint.run
 [just]: https://just.systems
 [mdformat]: https://pypi.org/project/mdformat/
