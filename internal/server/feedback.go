@@ -24,6 +24,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,10 +44,10 @@ const (
 
 // FeedbackInput is one note: what was slow, and the tool that would help.
 type FeedbackInput struct {
-	Workflow string `json:"workflow"          jsonschema:"the work that was slow or hard, such as: find which VM failed a test"`
-	Instead  string `json:"instead,omitempty" jsonschema:"what you ran in place of a tool, such as the commands"`
-	Wish     string `json:"wish"              jsonschema:"the tool, or the option of a tool, that you wish existed"`
-	Cost     string `json:"cost,omitempty"    jsonschema:"what the work cost, such as the time or the number of commands"`
+	Workflow string `json:"workflow"          audit:"text" jsonschema:"the work that was slow or hard, such as: find which VM failed a test"`
+	Instead  string `json:"instead,omitempty" audit:"text" jsonschema:"what you ran in place of a tool, such as the commands"`
+	Wish     string `json:"wish"              audit:"text" jsonschema:"the tool, or the option of a tool, that you wish existed"`
+	Cost     string `json:"cost,omitempty"    audit:"text" jsonschema:"what the work cost, such as the time or the number of commands"`
 }
 
 // FeedbackOutput is the note that the server kept.
@@ -70,8 +71,8 @@ func (s *Server) addFeedback(srv *mcp.Server) {
 		Name: "feedback",
 		Description: "Record a workflow of the lab that was slow or hard: what it was, what you ran in place of " +
 			"a tool, the tool that you wish existed, and what it cost. Use it each time you run commands for " +
-			"want of a tool. The owner reads these notes with feedback_list to decide the next tools. It " +
-			"changes nothing in the lab.",
+			"want of a tool. The owner reads these notes with feedback_list to decide the next tools. Write no " +
+			"secret in a note, such as a token in a command. It changes nothing in the lab.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false)},
 	}, s.feedback)
 }
@@ -105,7 +106,7 @@ func (s *Server) feedback(
 
 	e := feedback.Entry{
 		Time:     s.Now().UTC(),
-		Caller:   callerFrom(ctx),
+		Caller:   callFrom(ctx).caller,
 		Workflow: in.Workflow,
 		Instead:  in.Instead,
 		Wish:     in.Wish,
@@ -114,6 +115,8 @@ func (s *Server) feedback(
 	if err := s.Feedback.Add(e); err != nil {
 		return FeedbackOutput{}, err
 	}
+	// The time of a note finds it in the file.
+	callFrom(ctx).record = e.Time.Format(time.RFC3339Nano)
 
 	return FeedbackOutput{Recorded: e}, nil
 }

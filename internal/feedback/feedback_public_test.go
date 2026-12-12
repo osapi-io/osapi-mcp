@@ -93,7 +93,7 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 		wantErr string
 	}{
 		{
-			name: "entries in a file and a directory that did not exist, the newest first",
+			name: "entries in a file and a directory that did not exist, for the user of the server only",
 			fs:   memfs.New(),
 			adds: []feedback.Entry{entry(1), entry(2)},
 			want: []feedback.Entry{entry(2), entry(1)},
@@ -184,8 +184,25 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 			got, err := store.List(10)
 			s.NoError(err)
 			s.Equal(tt.want, got.Entries)
+			// A note can have what a caller typed, so only the user of the
+			// server reads it.
+			s.Equal([]string{"-rw-------", "drwx------"}, []string{
+				mode(&s.Suite, tt.fs, path), mode(&s.Suite, tt.fs, filepath.Dir(path)),
+			})
 		})
 	}
+}
+
+// mode returns the mode of a file or a directory, as ls shows it.
+func mode(
+	s *suite.Suite,
+	fs avfs.VFS,
+	name string,
+) string {
+	info, err := fs.Stat(name)
+	s.Require().NoError(err)
+
+	return info.Mode().String()
 }
 
 func (s *FeedbackPublicTestSuite) TestList() {

@@ -72,12 +72,18 @@ func (w *auditWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-// entries returns the audit entries that the server wrote.
-func (w *auditWriter) entries() []audit.Entry {
+// text returns what the server wrote to the audit log.
+func (w *auditWriter) text() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
+	return w.buf.String()
+}
+
+// entries returns the audit entries that the server wrote.
+func (w *auditWriter) entries() []audit.Entry {
 	var out []audit.Entry
-	for line := range strings.Lines(w.buf.String()) {
+	for line := range strings.Lines(w.text()) {
 		var e audit.Entry
 		if err := json.Unmarshal([]byte(line), &e); err == nil {
 			out = append(out, e)
@@ -297,6 +303,75 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			},
 		},
 		{
+			name: "a call with no required property has the names of its arguments in its line",
+			check: func() {
+				s.refused(
+					"feedback", `{"workflow":"s3cret"}`, `missing properties: ["wish"]`,
+					"feedback", `{"names":["workflow"],"others":0}`, mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with properties that the tool does not have counts them in its line",
+			check: func() {
+				s.refused(
+					"feedback", `{"wish":"w","workflow":"w","token":"s3cret","s3cret":1}`,
+					"unexpected additional properties",
+					"feedback", `{"names":["workflow","wish"],"others":2}`, mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a property of the wrong type has no value in its line",
+			check: func() {
+				s.refused(
+					"pr_status", `{"repo":"osapi","number":"s3cret"}`, "s3cret",
+					"pr_status", `{"names":["repo","number"],"others":0}`, mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a command in place of a name has no value in its line",
+			check: func() {
+				s.refused(
+					"denials",
+					`{"vms":["curl -H token:s3cret"]}`,
+					"does not match regular expression",
+					"denials",
+					`{"names":["vms"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a sentence in place of a name has no value in its line",
+			check: func() {
+				s.refused(
+					"pr_status",
+					`{"repo":"the token is s3cret","number":1}`,
+					"does not match regular expression",
+					"pr_status",
+					`{"names":["repo","number"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
+			name: "a call whose arguments are not an object has no input in its line",
+			check: func() {
+				s.refused("feedback", `"s3cret"`, "validating", "feedback", "", mismatch)
+			},
+		},
+		{
+			name: "a call of a tool that the server does not have has no name and no input in its line",
+			check: func() {
+				s.refused(
+					"s3cret", `{"password":"s3cret"}`, `unknown tool "s3cret"`,
+					"", "", "refused: the server has no such tool",
+				)
+			},
+		},
+		{
 			name: "a call whose audit line cannot be written fails",
 			check: func() {
 				s.stop()
@@ -314,6 +389,42 @@ func (s *ServerPublicTestSuite) TestHandler() {
 	for _, tt := range tests {
 		s.Run(tt.name, tt.check)
 	}
+}
+
+// mismatch is the error in the audit line of a call that the input schema
+// does not permit.
+const mismatch = "refused: the arguments do not match the input schema"
+
+// refused calls a tool with arguments that the server refuses. It expects
+// the caller to get wantErr, and one audit line with the tool, the input and
+// the error of the line. No part of the line has the secret of the call.
+func (s *ServerPublicTestSuite) refused(
+	tool string,
+	args string,
+	wantErr string,
+	lineTool string,
+	lineInput string,
+	lineErr string,
+) {
+	res, err := s.session.CallTool(
+		context.Background(),
+		&mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(args)},
+	)
+	if err == nil {
+		s.True(res.IsError)
+		err = errors.New(text(res))
+	}
+	s.ErrorContains(err, wantErr)
+
+	want := audit.Entry{
+		Time: now, Caller: alice, Tool: lineTool,
+		Outcome: audit.OutcomeError, Error: lineErr, Duration: "0s",
+	}
+	if lineInput != "" {
+		want.Input = json.RawMessage(lineInput)
+	}
+	s.Equal([]audit.Entry{want}, s.audit.entries())
+	s.NotContains(s.audit.text(), "s3cret")
 }
 
 // post sends an initialize request from remoteAddr to the server, and
