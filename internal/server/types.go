@@ -68,6 +68,12 @@ type Lab interface {
 		ctx context.Context,
 		id string,
 	) (lab.Run, error)
+	Exec(
+		ctx context.Context,
+		by caller.Caller,
+		vm string,
+		script string,
+	) (lab.ExecResult, error)
 }
 
 // Identifier names the caller at a remote address: Tailscale for a peer of

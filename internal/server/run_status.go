@@ -30,7 +30,7 @@ import (
 
 // RunStatusInput selects the run to read.
 type RunStatusInput struct {
-	RunID string `json:"run_id" jsonschema:"the ID that bump or int gave"`
+	RunID string `json:"run_id" jsonschema:"the ID that bump or int gave, or the record of vm_exec"`
 }
 
 func (s *Server) addRunStatus(srv *mcp.Server) {
@@ -38,7 +38,8 @@ func (s *Server) addRunStatus(srv *mcp.Server) {
 		Name: "run_status",
 		Description: "Read a run of bump or int: running, ok, failed or interrupted (the server stopped before " +
 			"the run ended), its times, and the end of its output. For the failed tests of int, read " +
-			"int_summary. It changes nothing.",
+			"int_summary. For the record of vm_exec, it gives the VM and the exit code, and the command only to " +
+			"the caller that sent it. It changes nothing.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, s.runStatus)
 }
@@ -47,5 +48,13 @@ func (s *Server) runStatus(
 	ctx context.Context,
 	in RunStatusInput,
 ) (lab.Run, error) {
-	return s.Lab.Run(ctx, in.RunID)
+	run, err := s.Lab.Run(ctx, in.RunID)
+	// A command can have a secret in it, so only the caller that sent it gets
+	// its text. The ID of a record is not a secret: the audit line has it.
+	if run.Caller == nil || !run.Caller.Same(callFrom(ctx).caller) {
+		run.Command = ""
+	}
+	run.Caller = nil
+
+	return run, err
 }

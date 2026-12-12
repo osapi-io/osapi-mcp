@@ -73,6 +73,7 @@ under launchd.
 | `bump`          | puts a build of osapi into the running processes of the lab, in the background              |
 | `int`           | runs the integration suite on the VMs, in the background                                    |
 | `run_status`    | the status of a run of `bump` or `int`, with the end of its output                          |
+| `vm_exec`       | runs one command on a VM, as a user with no rights, and gives its output                    |
 
 - The caller of each request comes from Tailscale `WhoIs` on the tailnet, and
   from `lsof` on loopback. A request that neither names gets 403.

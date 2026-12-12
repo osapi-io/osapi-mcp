@@ -28,6 +28,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 	"github.com/osapi-io/osapi-mcp/internal/lab"
 )
 
@@ -40,10 +41,30 @@ func TestRunStatusPublicTestSuite(t *testing.T) {
 }
 
 func (s *RunStatusPublicTestSuite) TestRunStatus() {
+	// record is the record of a command with a secret, which by sent.
+	record := func(by *caller.Caller) lab.Run {
+		return lab.Run{
+			ID:       "bump-1",
+			Kind:     "vm_exec",
+			Targets:  []string{"ubuntu-1"},
+			Status:   "ok",
+			Started:  now,
+			Ended:    &now,
+			ExitCode: new(0),
+			Command:  "curl -H token:s3cret",
+			Caller:   by,
+		}
+	}
+	withheld := record(nil)
+	withheld.Command = ""
+	own := record(nil)
+
 	tests := []struct {
 		name string
 		run  lab.Run
 		err  error
+		// want is the run that the caller gets, when it is not run.
+		want *lab.Run
 	}{
 		{
 			name: "a run that failed, with the end of its output",
@@ -51,6 +72,30 @@ func (s *RunStatusPublicTestSuite) TestRunStatus() {
 				ID: "bump-1", Kind: "bump", Session: "osapi-1139", Status: "failed",
 				Started: now, Ended: &now, Error: "mise exited 2", Tail: "UNREACHABLE",
 			},
+		},
+		{
+			name: "a command, for the caller that sent it in a different connection",
+			run: record(&caller.Caller{
+				LocalUser: "alice", PID: 4242, Command: "claude", Addr: "127.0.0.1:2",
+			}),
+			want: &own,
+		},
+		{
+			name: "a command of a different process has its state and no text",
+			run: record(&caller.Caller{
+				LocalUser: "alice", PID: 4243, Command: "claude", Addr: "127.0.0.1:1",
+			}),
+			want: &withheld,
+		},
+		{
+			name: "a command of a peer of the tailnet has its state and no text",
+			run:  record(&peer),
+			want: &withheld,
+		},
+		{
+			name: "a command whose record names no caller has no text",
+			run:  record(nil),
+			want: &withheld,
 		},
 		{
 			name: "a run that does not exist",
@@ -70,7 +115,11 @@ func (s *RunStatusPublicTestSuite) TestRunStatus() {
 				s.True(res.IsError)
 				s.Equal(errText, text(res))
 			} else {
-				s.JSONEq(s.jsonOf(tt.run), out)
+				want := tt.run
+				if tt.want != nil {
+					want = *tt.want
+				}
+				s.JSONEq(s.jsonOf(want), out)
 			}
 			s.Equal([]audit.Entry{
 				line("run_status", `{"run_id":"bump-1"}`, outcome, errText),

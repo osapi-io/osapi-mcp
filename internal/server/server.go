@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	s.addBump(srv)
 	s.addInt(srv)
 	s.addRunStatus(srv)
+	s.addVMExec(srv)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
@@ -165,6 +166,7 @@ const instructions = `The tools of the osapi lab: a hub with the controller of o
 	`of osapi-io can merge: its review labels, the review comments that name its head, and its checks. ` +
 	`To test a build, take the lab with lab_session, start bump and then int, read each with run_status ` +
 	`and int_summary, and give the lab back with lab_session. ` +
+	`vm_exec runs one command on a VM, with no root. ` +
 	`When a workflow of the lab is slow, or you run commands for want of a tool, record it with feedback: ` +
 	`the owner reads feedback_list to decide the next tools. ` +
 	`No tool removes the lab or changes its security settings: a person does that.`
