@@ -27,7 +27,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // stderrLimit is the most of stderr that an ExitError keeps.
@@ -40,7 +45,17 @@ type Exec struct{}
 func (Exec) Run(
 	ctx context.Context,
 	cmd Command,
-) (Result, error) {
+) (res Result, err error) {
+	// The arguments, the environment, the input and the output are not in the
+	// span, because each can have a secret in it.
+	program := filepath.Base(cmd.Name)
+	ctx, span := tracing.Start(
+		ctx,
+		"exec "+program,
+		attribute.String("process.executable.name", program),
+	)
+	defer func() { tracing.End(span, err) }()
+
 	c := exec.CommandContext(ctx, cmd.Name, cmd.Args...)
 	c.Dir = cmd.Dir
 	c.Env = append(os.Environ(), cmd.Env...)
@@ -52,8 +67,11 @@ func (Exec) Run(
 	c.Stdout = &stdout
 	c.Stderr = &stderr
 
-	err := c.Run()
-	res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	err = c.Run()
+	if c.ProcessState != nil {
+		span.SetAttributes(attribute.Int("process.exit.code", c.ProcessState.ExitCode()))
+	}
+	res = Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && ctx.Err() == nil {

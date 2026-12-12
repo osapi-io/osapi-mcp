@@ -199,32 +199,32 @@ func (m *MockFeedback) EXPECT() *MockFeedbackMockRecorder {
 }
 
 // Add mocks base method.
-func (m *MockFeedback) Add(e feedback.Entry) error {
+func (m *MockFeedback) Add(ctx context.Context, e feedback.Entry) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Add", e)
+	ret := m.ctrl.Call(m, "Add", ctx, e)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Add indicates an expected call of Add.
-func (mr *MockFeedbackMockRecorder) Add(e any) *gomock.Call {
+func (mr *MockFeedbackMockRecorder) Add(ctx, e any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockFeedback)(nil).Add), e)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockFeedback)(nil).Add), ctx, e)
 }
 
 // List mocks base method.
-func (m *MockFeedback) List(limit int) (feedback.List, error) {
+func (m *MockFeedback) List(ctx context.Context, limit int) (feedback.List, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", limit)
+	ret := m.ctrl.Call(m, "List", ctx, limit)
 	ret0, _ := ret[0].(feedback.List)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockFeedbackMockRecorder) List(limit any) *gomock.Call {
+func (mr *MockFeedbackMockRecorder) List(ctx, limit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockFeedback)(nil).List), limit)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockFeedback)(nil).List), ctx, limit)
 }
 
 // MockGitHub is a mock of GitHub interface.

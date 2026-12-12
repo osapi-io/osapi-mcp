@@ -34,12 +34,16 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
+	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // Name is the name of the server, as MCP clients see it.
@@ -70,6 +74,18 @@ type Server struct {
 	Version string
 	// Now is the clock of the audit and of the times that a tool reads.
 	Now func() time.Time
+
+	// arguments has the arguments of each tool. Handler fills it before a
+	// request comes.
+	arguments map[string][]argument
+}
+
+// argument is one argument of a tool.
+type argument struct {
+	name string
+	// text is true for free text, such as a note, which the audit line does
+	// not have. The field of the input has the tag `audit:"text"`.
+	text bool
 }
 
 // Handler returns the HTTP handler of the server: MCP over streamable
@@ -79,6 +95,8 @@ func (s *Server) Handler() http.Handler {
 		Instructions: instructions,
 		Logger:       s.Logger,
 	})
+	srv.AddReceivingMiddleware(s.auditCalls)
+	s.arguments = map[string][]argument{}
 	s.addLabStatus(srv)
 	s.addIntSummary(srv)
 	s.addDenials(srv)
@@ -178,53 +196,195 @@ func isLoopback(remoteAddr string) bool {
 // handler is the body of a tool: its typed input, its typed output.
 type handler[In, Out any] func(ctx context.Context, in In) (Out, error)
 
-// addTool adds a tool whose each call writes one line of audit, with the
-// caller, the input and the outcome. A call whose audit line cannot be
-// written fails.
+// namePattern is the shape of an argument that names a thing, such as a VM, a
+// repository, a path or a time. The audit line has each of these, so a
+// sentence or a command does not match: it has a space or a quote.
+const namePattern = `^[A-Za-z0-9._/:+-]{0,200}$`
+
+// addTool adds a tool that runs h. An argument that is a string and not free
+// text must have the shape of a name.
 func addTool[In, Out any](
 	s *Server,
 	srv *mcp.Server,
 	tool *mcp.Tool,
 	h handler[In, Out],
 ) {
+	// mcp.AddTool does not permit a type with no schema, so a type that has
+	// none does not start the server.
+	schema, _ := jsonschema.For[In](nil) //nolint:errcheck
+	s.arguments[tool.Name] = []argument{}
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[In]()) {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		arg := argument{name: name, text: field.Tag.Get("audit") == "text"}
+		s.arguments[tool.Name] = append(s.arguments[tool.Name], arg)
+		value := schema.Properties[name]
+		if value.Items != nil {
+			value = value.Items
+		}
+		if value.Type == "string" && !arg.text {
+			value.Pattern = namePattern
+		}
+	}
+	tool.InputSchema = schema
 	mcp.AddTool(srv, tool, func(
 		ctx context.Context,
-		req *mcp.CallToolRequest,
+		_ *mcp.CallToolRequest,
 		in In,
 	) (*mcp.CallToolResult, Out, error) {
-		start := s.Now()
-		c := callerOf(req)
-		out, err := h(context.WithValue(ctx, callerKey{}, c), in)
-
-		entry := audit.Entry{
-			Time:     start.UTC(),
-			Caller:   c,
-			Tool:     tool.Name,
-			Input:    req.Params.Arguments,
-			Outcome:  audit.OutcomeOK,
-			Duration: s.Now().Sub(start).String(),
-		}
-		if err != nil {
-			entry.Outcome, entry.Error = audit.OutcomeError, err.Error()
-		}
-		if auditErr := s.Audit.Write(entry); auditErr != nil {
-			var zero Out
-
-			return nil, zero, fmt.Errorf("%s: %w", tool.Name, auditErr)
-		}
+		callFrom(ctx).ran = true
+		out, err := h(ctx, in)
 
 		return nil, out, err
 	})
 }
 
-// callerKey is the key of the caller in the context of a tool.
-type callerKey struct{}
+// auditCalls is the middleware that makes one span and writes one line of
+// audit for each call of a tool, with the caller, the input and the outcome.
+// It is not in the handler of a tool, because a call that the SDK refuses,
+// such as one that the input schema does not permit, does not reach that
+// handler. A call whose audit line cannot be written fails.
+func (s *Server) auditCalls(
+	next mcp.MethodHandler,
+) mcp.MethodHandler {
+	return func(
+		ctx context.Context,
+		method string,
+		req mcp.Request,
+	) (mcp.Result, error) {
+		toolReq, ok := req.(*mcp.CallToolRequest)
+		if !ok {
+			return next(ctx, method, req)
+		}
 
-// callerFrom returns the caller of the tool whose context ctx is.
-func callerFrom(ctx context.Context) caller.Caller {
-	c, _ := ctx.Value(callerKey{}).(caller.Caller)
+		start := s.Now()
+		c := &call{caller: callerOf(toolReq)}
+		// The name of a tool that the server does not have is not in the span,
+		// because the caller made it up.
+		spanName := "tool.unknown"
+		if _, ok := s.arguments[toolReq.Params.Name]; ok {
+			spanName = "tool." + toolReq.Params.Name
+		}
+		ctx, span := tracing.Root(ctx, spanName)
+		res, err := next(context.WithValue(ctx, callKey{}, c), method, req)
 
-	return c
+		callErr := err
+		if result, ok := res.(*mcp.CallToolResult); ok && err == nil {
+			callErr = result.GetError()
+		}
+		entry := audit.Entry{
+			Time:     start.UTC(),
+			Caller:   c.caller,
+			Tool:     toolReq.Params.Name,
+			Record:   c.record,
+			Outcome:  audit.OutcomeOK,
+			Duration: s.Now().Sub(start).String(),
+			TraceID:  tracing.ID(ctx),
+		}
+		if callErr != nil {
+			entry.Outcome, entry.Error = audit.OutcomeError, callErr.Error()
+		}
+		if c.ran {
+			entry.Input, entry.Withheld = s.accepted(toolReq.Params)
+		} else {
+			entry.Tool, entry.Input, entry.Error = s.refused(toolReq.Params)
+		}
+		auditErr := s.Audit.Write(ctx, entry)
+		if callErr == nil {
+			callErr = auditErr
+		}
+		tracing.End(span, callErr)
+		if auditErr != nil {
+			var failed mcp.CallToolResult
+			failed.SetError(fmt.Errorf("%s: %w", toolReq.Params.Name, auditErr))
+
+			return &failed, nil
+		}
+
+		return res, err
+	}
+}
+
+// accepted returns the input for the audit line of a call that reached its
+// tool, and the names of the arguments whose text it leaves out.
+func (s *Server) accepted(
+	params *mcp.CallToolParamsRaw,
+) (json.RawMessage, []string) {
+	// The schema permitted the arguments, so they are an object or absent.
+	values := map[string]json.RawMessage{}
+	_ = json.Unmarshal(params.Arguments, &values) //nolint:errcheck
+	var withheld []string
+	for _, arg := range s.arguments[params.Name] {
+		if _, ok := values[arg.name]; ok && arg.text {
+			delete(values, arg.name)
+			withheld = append(withheld, arg.name)
+		}
+	}
+	// The values came from JSON, so they always marshal.
+	data, _ := json.Marshal(values) //nolint:errcheck
+
+	return data, withheld
+}
+
+// refusedInput is the input in the audit line of a refused call.
+type refusedInput struct {
+	// Names are the names of the arguments that the tool has.
+	Names []string `json:"names"`
+	// Others is the number of the other arguments.
+	Others int `json:"others"`
+}
+
+// refused returns the tool, the input and the error for the audit line of a
+// call that did not reach its tool. Nobody knows what the caller wrote in
+// such a call, and it can be a secret: a value, a name that the tool does
+// not have, or the error of the SDK, which repeats a value. Thus the line has
+// only names that the server knows.
+func (s *Server) refused(
+	params *mcp.CallToolParamsRaw,
+) (string, json.RawMessage, string) {
+	known, ok := s.arguments[params.Name]
+	if !ok {
+		return "", nil, "refused: the server has no such tool"
+	}
+
+	const mismatch = "refused: the arguments do not match the input schema"
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(params.Arguments, &values); err != nil {
+		return params.Name, nil, mismatch
+	}
+	in := refusedInput{Names: []string{}}
+	for _, arg := range known {
+		if _, ok := values[arg.name]; ok {
+			in.Names = append(in.Names, arg.name)
+		}
+	}
+	in.Others = len(values) - len(in.Names)
+	// A refusedInput has only strings and an int, which always marshal.
+	data, _ := json.Marshal(in) //nolint:errcheck
+
+	return params.Name, data, mismatch
+}
+
+// call is one call of a tool, which auditCalls and the tool share.
+type call struct {
+	caller caller.Caller
+	// ran is true when the call reached its tool.
+	ran bool
+	// record names what the tool wrote that keeps the text of the call.
+	record string
+}
+
+// callKey is the key of the call in the context of a tool.
+type callKey struct{}
+
+// callFrom returns the call of the tool whose context ctx is.
+func callFrom(
+	ctx context.Context,
+) *call {
+	if c, ok := ctx.Value(callKey{}).(*call); ok {
+		return c
+	}
+
+	return &call{}
 }
 
 // callerOf reads the caller that identify wrote into the request.

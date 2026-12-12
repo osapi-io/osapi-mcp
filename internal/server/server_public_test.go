@@ -25,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -37,12 +38,21 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/suite"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/mock/gomock"
 
 	"github.com/osapi-io/osapi-mcp/internal/audit"
 	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/github"
+	"github.com/osapi-io/osapi-mcp/internal/lab"
 	"github.com/osapi-io/osapi-mcp/internal/server"
 	"github.com/osapi-io/osapi-mcp/internal/server/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // now is the clock of each test.
@@ -72,12 +82,18 @@ func (w *auditWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-// entries returns the audit entries that the server wrote.
-func (w *auditWriter) entries() []audit.Entry {
+// text returns what the server wrote to the audit log.
+func (w *auditWriter) text() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
+	return w.buf.String()
+}
+
+// entries returns the audit entries that the server wrote.
+func (w *auditWriter) entries() []audit.Entry {
 	var out []audit.Entry
-	for line := range strings.Lines(w.buf.String()) {
+	for line := range strings.Lines(w.text()) {
 		var e audit.Entry
 		if err := json.Unmarshal([]byte(line), &e); err == nil {
 			out = append(out, e)
@@ -120,6 +136,7 @@ func (s *serverSuite) start(failAudit bool) {
 	s.local = mocks.NewMockIdentifier(ctrl)
 	s.local.EXPECT().WhoIs(gomock.Any(), gomock.Any()).Return(alice, nil).AnyTimes()
 	s.audit = &auditWriter{fail: failAudit}
+	otel.SetTracerProvider(noop.NewTracerProvider())
 
 	srv := &server.Server{
 		Lab:      s.lab,
@@ -297,6 +314,154 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			},
 		},
 		{
+			name: "a call with no required property has the names of its arguments in its line",
+			check: func() {
+				s.refused(
+					"feedback", `{"workflow":"s3cret"}`, `missing properties: ["wish"]`,
+					"feedback", `{"names":["workflow"],"others":0}`, mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with properties that the tool does not have counts them in its line",
+			check: func() {
+				s.refused(
+					"feedback", `{"wish":"w","workflow":"w","token":"s3cret","s3cret":1}`,
+					"unexpected additional properties",
+					"feedback", `{"names":["workflow","wish"],"others":2}`, mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a property of the wrong type has no value in its line",
+			check: func() {
+				s.refused(
+					"pr_status", `{"repo":"osapi","number":"s3cret"}`, "s3cret",
+					"pr_status", `{"names":["repo","number"],"others":0}`, mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a command in place of a name has no value in its line",
+			check: func() {
+				s.refused(
+					"denials",
+					`{"vms":["curl -H token:s3cret"]}`,
+					"does not match regular expression",
+					"denials",
+					`{"names":["vms"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
+			name: "a call with a sentence in place of a name has no value in its line",
+			check: func() {
+				s.refused(
+					"pr_status",
+					`{"repo":"the token is s3cret","number":1}`,
+					"does not match regular expression",
+					"pr_status",
+					`{"names":["repo","number"],"others":0}`,
+					mismatch,
+				)
+			},
+		},
+		{
+			name: "a call whose arguments are not an object has no input in its line",
+			check: func() {
+				s.refused("feedback", `"s3cret"`, "validating", "feedback", "", mismatch)
+			},
+		},
+		{
+			name: "a call of a tool that the server does not have has no name and no input in its line",
+			check: func() {
+				s.refused(
+					"s3cret", `{"password":"s3cret"}`, `unknown tool "s3cret"`,
+					"", "", "refused: the server has no such tool",
+				)
+			},
+		},
+		{
+			name: "a call has one span, and the audit line has the ID of its trace",
+			check: func() {
+				spans := s.record()
+				s.lab.EXPECT().Denials(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(ctx context.Context, _ []string, _ time.Time) ([]lab.VMDenials, error) {
+						_, span := tracing.Start(ctx, "exec ssh")
+						span.End()
+
+						return nil, nil
+					})
+
+				s.call("denials", map[string]any{"vms": []string{"ubuntu-1"}})
+
+				got := spans.Ended()
+				s.Require().Len(got, 3)
+				call := got[2].SpanContext()
+				s.Equal([]string{
+					"exec ssh under " + call.SpanID().String(),
+					"audit.write under " + call.SpanID().String(),
+					"tool.denials under " + trace.SpanID{}.String(),
+				}, []string{under(got[0]), under(got[1]), under(got[2])})
+				s.Equal(codes.Unset, got[2].Status().Code)
+				s.Require().Len(s.audit.entries(), 1)
+				s.Equal(call.TraceID().String(), s.audit.entries()[0].TraceID)
+			},
+		},
+		{
+			name: "no span has a secret that the caller wrote or that an error repeats",
+			check: func() {
+				spans := s.record()
+				s.feedback.EXPECT().
+					Add(gomock.Any(), gomock.Any()).
+					Return(errors.New("write s3cret"))
+				s.gh.EXPECT().
+					PR(gomock.Any(), "s3cret", 1).
+					Return(github.PR{}, errors.New("no s3cret"))
+
+				s.call("feedback", map[string]any{"workflow": "s3cret", "wish": "s3cret"})
+				s.call("pr_status", map[string]any{"repo": "s3cret", "number": 1})
+				s.call("pr_status", map[string]any{"repo": "s3cret", "number": "s3cret"})
+				_, err := s.session.CallTool(context.Background(), &mcp.CallToolParams{
+					Name: "s3cret", Arguments: map[string]any{"s3cret": "s3cret"},
+				})
+				s.Error(err)
+
+				var failed []string
+				for _, span := range spans.Ended() {
+					if span.Status().Code == codes.Error {
+						failed = append(failed, span.Name())
+					}
+				}
+				s.Equal(
+					[]string{"tool.feedback", "tool.pr_status", "tool.pr_status", "tool.unknown"},
+					failed,
+				)
+				s.NotContains(
+					fmt.Sprintf("%+v", tracetest.SpanStubsFromReadOnlySpans(spans.Ended())),
+					"s3cret",
+				)
+			},
+		},
+		{
+			name: "a call whose audit line cannot be written has a failed span",
+			check: func() {
+				s.stop()
+				s.start(true)
+				spans := s.record()
+				s.lab.EXPECT().IntSummary("", nil, nil).Return(lab0(), nil)
+
+				s.call("int_summary", map[string]any{})
+
+				got := spans.Ended()
+				s.Require().Len(got, 2)
+				s.Equal([]codes.Code{codes.Error, codes.Error}, []codes.Code{
+					got[0].Status().Code, got[1].Status().Code,
+				})
+			},
+		},
+		{
 			name: "a call whose audit line cannot be written fails",
 			check: func() {
 				s.stop()
@@ -314,6 +479,59 @@ func (s *ServerPublicTestSuite) TestHandler() {
 	for _, tt := range tests {
 		s.Run(tt.name, tt.check)
 	}
+}
+
+// record makes the server record its spans until the row ends.
+func (s *ServerPublicTestSuite) record() *tracetest.SpanRecorder {
+	spans := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
+	s.T().Cleanup(func() { otel.SetTracerProvider(previous) })
+
+	return spans
+}
+
+// under tells the name of a span and the ID of the span above it.
+func under(
+	span sdktrace.ReadOnlySpan,
+) string {
+	return span.Name() + " under " + span.Parent().SpanID().String()
+}
+
+// mismatch is the error in the audit line of a call that the input schema
+// does not permit.
+const mismatch = "refused: the arguments do not match the input schema"
+
+// refused calls a tool with arguments that the server refuses. It expects
+// the caller to get wantErr, and one audit line with the tool, the input and
+// the error of the line. No part of the line has the secret of the call.
+func (s *ServerPublicTestSuite) refused(
+	tool string,
+	args string,
+	wantErr string,
+	lineTool string,
+	lineInput string,
+	lineErr string,
+) {
+	res, err := s.session.CallTool(
+		context.Background(),
+		&mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(args)},
+	)
+	if err == nil {
+		s.True(res.IsError)
+		err = errors.New(text(res))
+	}
+	s.ErrorContains(err, wantErr)
+
+	want := audit.Entry{
+		Time: now, Caller: alice, Tool: lineTool,
+		Outcome: audit.OutcomeError, Error: lineErr, Duration: "0s",
+	}
+	if lineInput != "" {
+		want.Input = json.RawMessage(lineInput)
+	}
+	s.Equal([]audit.Entry{want}, s.audit.entries())
+	s.NotContains(s.audit.text(), "s3cret")
 }
 
 // post sends an initialize request from remoteAddr to the server, and
