@@ -274,7 +274,7 @@ func (s *ServerPublicTestSuite) TestHandler() {
 			check: func() {
 				s.lab.EXPECT().IntSummary("", nil, nil).Return(lab0(), nil)
 				spoof := &http.Client{Transport: headerTransport{
-					header: "X-Osapi-Lab-Caller",
+					header: "X-Osapi-Mcp-Caller",
 					value:  `{"login":"mallory@example.com"}`,
 				}}
 				client := mcp.NewClient(&mcp.Implementation{Name: "spoof", Version: "test"}, nil)
