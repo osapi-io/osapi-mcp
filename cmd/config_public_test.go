@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osapi-io/osapi-mcp/cmd"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
 	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
@@ -56,6 +57,13 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 	), 0o600))
 	bad := filepath.Join(dir, "bad.yaml")
 	s.Require().NoError(os.WriteFile(bad, []byte("lab: [\n"), 0o600))
+
+	acting := filepath.Join(dir, "acting.yaml")
+	s.Require().NoError(os.WriteFile(acting, []byte("callers:\n  acting:\n"+
+		"    - node: laptop\n      login: alice@example.com\n    - tags: [\"tag:ci\"]\n"), 0o600))
+	login := filepath.Join(dir, "login.yaml")
+	s.Require().NoError(os.WriteFile(login, []byte("callers:\n  acting:\n"+
+		"    - tags: [\"tag:ci\"]\n    - login: alice@example.com\n"), 0o600))
 
 	with := func(edit func(c *cmd.Config)) cmd.Config {
 		c := defaults
@@ -121,6 +129,20 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 					OTLPEndpoint: "jaeger.example.com:4317", TLS: tracing.TLSConfig{Enabled: true},
 				}
 			}),
+		},
+		{
+			name: "the callers that may act, from the file",
+			args: []string{"-f", acting},
+			want: with(func(c *cmd.Config) {
+				c.Callers.Acting = []caller.Rule{
+					{Node: "laptop", Login: "alice@example.com"}, {Tags: []string{"tag:ci"}},
+				}
+			}),
+		},
+		{
+			name:    "a login alone does not name a caller that may act",
+			args:    []string{"-f", login},
+			wantErr: "callers.acting[1]: name a node and its login, or only tags",
 		},
 		{
 			name: "a config file that does not exist",

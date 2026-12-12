@@ -20,7 +20,8 @@
 
 // Package lab reads the state of the osapi lab from a checkout of
 // osapi-lab: the lock of the hub, the agents, the builds, the logs of the
-// integration suite and the denials of each VM.
+// integration suite and the denials of each VM. It also takes the lab for a
+// session, and runs the recipes of the checkout that change the lab.
 package lab
 
 import (

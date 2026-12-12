@@ -21,15 +21,23 @@
 package lab_test
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	"github.com/avfs/avfs/vfs/memfs"
 	"github.com/stretchr/testify/suite"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/mock/gomock"
 
 	"github.com/osapi-io/osapi-mcp/internal/command/mocks"
 	"github.com/osapi-io/osapi-mcp/internal/lab"
+	"github.com/osapi-io/osapi-mcp/internal/tracing"
 )
 
 // labDir is the checkout of osapi-lab in each test.
@@ -67,6 +75,51 @@ func newLab(t *testing.T) (*mocks.MockRunner, *memfs.MemFS, *lab.Lab) {
 	fs := memfs.New()
 
 	return runner, fs, &lab.Lab{Dir: labDir, FS: fs, Runner: runner, HubState: ".osapi-lab"}
+}
+
+// call is the call of a tool that a row makes: its context, and its spans.
+type call struct {
+	ctx      context.Context
+	id       trace.SpanID
+	recorder *tracetest.SpanRecorder
+}
+
+// newCall starts the span of a call, and records the spans under it until the
+// row ends.
+func newCall(t *testing.T) *call {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	ctx, span := tracing.Root(context.Background(), "tool")
+
+	return &call{ctx: ctx, id: span.SpanContext().SpanID(), recorder: recorder}
+}
+
+// spans returns the name of each span that ended, the span above it, and if
+// it failed. No span has the secret that a row gives to a command.
+func (c *call) spans(
+	s *suite.Suite,
+) []string {
+	ended := c.recorder.Ended()
+	if len(ended) == 0 {
+		return nil
+	}
+	s.NotContains(fmt.Sprintf("%+v", tracetest.SpanStubsFromReadOnlySpans(ended)), "s3cret")
+	names := map[trace.SpanID]string{c.id: "tool"}
+	for _, span := range ended {
+		names[span.SpanContext().SpanID()] = span.Name()
+	}
+	out := make([]string, 0, len(ended))
+	for _, span := range ended {
+		name := span.Name() + " under " + names[span.Parent().SpanID()]
+		if span.Status().Code == codes.Error {
+			name += " failed"
+		}
+		out = append(out, name)
+	}
+
+	return out
 }
 
 // writeFile writes a file of the checkout, and the directories above it.

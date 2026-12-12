@@ -22,7 +22,10 @@
 // server, such as ssh, gh and the osapi client.
 package command
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // Command is one program to run, with its arguments.
 type Command struct {
@@ -36,6 +39,10 @@ type Command struct {
 	Env []string
 	// Stdin is the standard input. Nil is no input.
 	Stdin []byte
+	// Output gets stdout and stderr while the program runs, such as a log
+	// of a long run. The Result then has no output. Nil keeps the output for
+	// the Result.
+	Output io.Writer
 }
 
 // Result is the output of a program.

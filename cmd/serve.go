@@ -125,9 +125,16 @@ func serve(
 
 	runner := command.Exec{}
 	srv := &server.Server{
-		Lab:      &lab.Lab{Dir: dir, FS: fs, Runner: runner, HubState: cfg.Lab.HubState},
+		Lab: &lab.Lab{
+			Dir:      dir,
+			FS:       fs,
+			Runner:   runner,
+			HubState: cfg.Lab.HubState,
+			Now:      time.Now,
+		},
 		GitHub:   github.GitHub{Runner: runner, Owner: cfg.GitHub.Owner},
 		Tailnet:  ts,
+		Acting:   cfg.Callers.Acting,
 		Local:    localpeer.Lsof{Runner: runner},
 		Feedback: &feedback.Store{FS: fs, Path: fromLab(cfg.Feedback.Path)},
 		Audit:    audit.New(f),

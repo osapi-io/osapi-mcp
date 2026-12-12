@@ -43,19 +43,22 @@ type Entry struct {
 	// Withheld are the names of the arguments whose text is not in Input,
 	// because a caller can write a secret in it.
 	Withheld []string `json:"withheld,omitempty"`
-	// Record names what keeps the withheld text.
+	// Record names what has the rest of the call: the note that keeps the
+	// withheld text, or the run.
 	Record   string `json:"record,omitempty"`
 	Outcome  string `json:"outcome"`
 	Error    string `json:"error,omitempty"`
-	Duration string `json:"duration"`
+	Duration string `json:"duration,omitempty"`
 	// TraceID is the trace of the call, when the server makes spans.
 	TraceID string `json:"trace_id,omitempty"`
 }
 
 // The outcomes of an Entry.
 const (
-	OutcomeOK    = "ok"
-	OutcomeError = "error"
+	// OutcomeStarted is a call that is about to change the lab.
+	OutcomeStarted = "started"
+	OutcomeOK      = "ok"
+	OutcomeError   = "error"
 )
 
 // Log writes each entry as one line of JSON. It is safe for each goroutine.
