@@ -118,7 +118,7 @@ func serve(
 	defer stopTracing()
 
 	ts := newTailnet()
-	addrs, err := ts.Addrs(ctx)
+	self, err := ts.Self(ctx)
 	if err != nil {
 		return err
 	}
@@ -135,6 +135,7 @@ func serve(
 		GitHub:   github.GitHub{Runner: runner, Owner: cfg.GitHub.Owner},
 		Tailnet:  ts,
 		Acting:   cfg.Callers.Acting,
+		Name:     self.Name,
 		Local:    localpeer.Lsof{Runner: runner},
 		Feedback: &feedback.Store{FS: fs, Path: fromLab(cfg.Feedback.Path)},
 		Audit:    audit.New(f),
@@ -144,7 +145,7 @@ func serve(
 	}
 	// Loopback is for the agents that run on this machine. The tailnet
 	// addresses are for each other machine. No other address listens.
-	addrs = append(addrs, netip.AddrFrom4([4]byte{127, 0, 0, 1}))
+	addrs := append(self.Addrs, netip.AddrFrom4([4]byte{127, 0, 0, 1}))
 	// Each address listens before any serves: when one cannot listen, the
 	// others close and none serves.
 	listeners := make([]net.Listener, 0, len(addrs))

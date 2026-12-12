@@ -65,6 +65,9 @@ type Server struct {
 	GitHub GitHub
 	// Tailnet names a caller from a peer of the tailnet.
 	Tailnet Identifier
+	// Name is the name of this machine in the DNS of the tailnet, which a
+	// client can use as the host of the URL.
+	Name string
 	// Local names a caller on loopback: a process of this machine, such as
 	// an agent that runs beside the server.
 	Local Identifier
@@ -120,7 +123,7 @@ func (s *Server) Handler() http.Handler {
 	)
 
 	mux := http.NewServeMux()
-	mux.Handle(Path, s.identify(mcpHandler))
+	mux.Handle(Path, s.checkHost(s.identify(mcpHandler)))
 
 	return mux
 }
@@ -170,6 +173,50 @@ const instructions = `The tools of the osapi lab: a hub with the controller of o
 	`When a workflow of the lab is slow, or you run commands for want of a tool, record it with feedback: ` +
 	`the owner reads feedback_list to decide the next tools. ` +
 	`No tool removes the lab or changes its security settings: a person does that.`
+
+// checkHost refuses a request whose Host is not an address, localhost or the
+// name of this machine. A web page can point a name of its own at an address
+// of this server. The browser then lets the page call the tools as the
+// machine that it runs on. The Host of such a request is the name of the page.
+func (s *Server) checkHost(
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.isOwnHost(r.Host) {
+			s.Logger.Warn("refused a request with the host of a different machine",
+				"addr", r.RemoteAddr, "host", r.Host)
+			http.Error(
+				w,
+				"the host of the URL is not an address or the tailnet name of the lab server",
+				http.StatusForbidden,
+			)
+
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isOwnHost reports whether host, with or without a port, is an address,
+// localhost, or the name of this machine, in full or without the tailnet.
+func (s *Server) isOwnHost(
+	host string,
+) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return true
+	}
+	short, _, _ := strings.Cut(s.Name, ".")
+	for _, own := range []string{"localhost", s.Name, short} {
+		if own != "" && strings.EqualFold(host, own) {
+			return true
+		}
+	}
+
+	return false
+}
 
 // identify names the caller of each request: through the OS for a request
 // on loopback, and through Tailscale for each other request. It refuses a

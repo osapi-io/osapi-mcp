@@ -24,6 +24,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -36,6 +37,8 @@ import (
 
 	"github.com/osapi-io/osapi-mcp/cmd"
 	"github.com/osapi-io/osapi-mcp/cmd/mocks"
+	"github.com/osapi-io/osapi-mcp/internal/caller"
+	"github.com/osapi-io/osapi-mcp/internal/server"
 	"github.com/osapi-io/osapi-mcp/internal/tailnet"
 )
 
@@ -59,9 +62,66 @@ func (failListener) Accept() (net.Conn, error) {
 	return nil, errors.New("socket closed")
 }
 
+// tailnetListener gives each connection the addresses of one that a peer of
+// the tailnet made.
+type tailnetListener struct {
+	net.Listener
+}
+
+func (l tailnetListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+
+	return tailnetConn{conn}, err
+}
+
+type tailnetConn struct {
+	net.Conn
+}
+
+func (tailnetConn) LocalAddr() net.Addr {
+	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(tailnetAddr, 8765))
+}
+
+func (tailnetConn) RemoteAddr() net.Addr {
+	return net.TCPAddrFromAddrPort(netip.MustParseAddrPort("100.64.0.2:51000"))
+}
+
+// initialize sends the first request of a client to addr, with host as its
+// Host, and returns the status of the answer.
+func initialize(
+	addr string,
+	host string,
+) (int, error) {
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",` +
+		`"capabilities":{},"clientInfo":{"name":"test","version":"test"}}}`
+	req, err := http.NewRequest(
+		http.MethodPost,
+		"http://"+addr+server.Path,
+		strings.NewReader(body),
+	)
+	if err != nil {
+		return 0, err
+	}
+	req.Host = host
+	// A connection that stays open makes the server wait when it stops.
+	req.Close = true
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+
+	return resp.StatusCode, resp.Body.Close()
+}
+
 func (s *ServePublicTestSuite) TestServe() {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+	// served ends when the row that calls the server has its answers.
+	served, stop := context.WithCancel(context.Background())
+	defer stop()
+	answers := map[string]int{}
 	// first is the listener that the row of a failed second listen opened.
 	var first net.Listener
 
@@ -90,6 +150,34 @@ func (s *ServePublicTestSuite) TestServe() {
 			addrs:    []netip.Addr{tailnetAddr},
 			wantAddr: []string{"100.64.0.1:8765", "127.0.0.1:8765"},
 			wantLog:  []string{"osapi-mcp listens", "/mcp"},
+		},
+		{
+			name: "a peer reaches it by the tailnet name of the machine, and not by a name of a web page",
+			ctx:  served,
+			args: func(dir string) []string { return []string{"--lab-dir", dir} },
+			listen: func(string) (net.Listener, error) {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					return nil, err
+				}
+				go func() {
+					defer stop()
+					for _, host := range []string{"laptop.example.ts.net:8765", "page.example.com:8765"} {
+						code, err := initialize(ln.Addr().String(), host)
+						s.NoError(err)
+						answers[host] = code
+					}
+				}()
+
+				return tailnetListener{ln}, nil
+			},
+			wantAddr: []string{"127.0.0.1:8765"},
+			check: func() {
+				s.Equal(map[string]int{
+					"laptop.example.ts.net:8765": http.StatusOK,
+					"page.example.com:8765":      http.StatusForbidden,
+				}, answers)
+			},
 		},
 		{
 			name: "a lab dir from the working directory, and paths that are absolute",
@@ -182,7 +270,11 @@ func (s *ServePublicTestSuite) TestServe() {
 				s.Require().NoError(tt.lab(dir))
 			}
 			ts := mocks.NewMockTailnet(gomock.NewController(s.T()))
-			ts.EXPECT().Addrs(gomock.Any()).Return(tt.addrs, tt.addrErr).MaxTimes(1)
+			ts.EXPECT().
+				Self(gomock.Any()).
+				Return(tailnet.Self{Name: "laptop.example.ts.net", Addrs: tt.addrs}, tt.addrErr).
+				MaxTimes(1)
+			ts.EXPECT().WhoIs(gomock.Any(), gomock.Any()).Return(caller.Caller{}, nil).AnyTimes()
 			defer cmd.SetTailnet(ts)()
 			var mu sync.Mutex
 			var addrs []string
@@ -207,13 +299,13 @@ func (s *ServePublicTestSuite) TestServe() {
 
 			var out, errOut syncBuffer
 			code := cmd.Execute(ctx, append([]string{"serve"}, tt.args(dir)...), nil, &out, &errOut)
+			if tt.check != nil {
+				tt.check()
+			}
 
 			if tt.wantErr != "" {
 				s.Equal(1, code)
 				s.Contains(errOut.String(), "error: "+strings.ReplaceAll(tt.wantErr, "<dir>", dir))
-				if tt.check != nil {
-					tt.check()
-				}
 
 				return
 			}
