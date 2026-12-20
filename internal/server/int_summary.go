@@ -44,7 +44,8 @@ func (s *Server) addIntSummary(
 			"that it ran (cli, sdk or both): pass, fail, incomplete (still running, or stopped) or missing, the time it took, " +
 			"and each failed test split into new failures and known failures. A known failure is in " +
 			"known-failures.yaml of osapi-lab, with the URL of its issue. A failure with no failed test, such " +
-			"as a build error or a run that matched no test, has the end of its log. It changes nothing.",
+			"as a run that matched no test, has the end of its log. A build error stops the run before a VM " +
+			"starts: each client is incomplete, and run_status has the end of the build log. It changes nothing.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, s.intSummary)
 }
