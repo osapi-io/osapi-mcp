@@ -32,7 +32,7 @@ import (
 type IntSummaryInput struct {
 	RunID   string   `json:"run_id,omitempty"  jsonschema:"the ID of a run; empty reads the last just int"`
 	VMs     []string `json:"vms,omitempty"     jsonschema:"the VMs to read; empty reads each VM of the lab"`
-	Clients []string `json:"clients,omitempty" jsonschema:"the clients to read, cli or sdk; empty reads both"`
+	Clients []string `json:"clients,omitempty" jsonschema:"the clients to read, cli or sdk; empty reads each client that a VM ran"`
 }
 
 func (s *Server) addIntSummary(
@@ -41,10 +41,11 @@ func (s *Server) addIntSummary(
 	addTool(s, srv, &mcp.Tool{
 		Name: "int_summary",
 		Description: "Read the result of osapi's integration suite in the lab, for each VM through each client " +
-			"(cli and sdk): pass, fail, incomplete (still running, or stopped) or missing, the time it took, " +
+			"that it ran (cli, sdk or both): pass, fail, incomplete (still running, or stopped) or missing, the time it took, " +
 			"and each failed test split into new failures and known failures. A known failure is in " +
 			"known-failures.yaml of osapi-lab, with the URL of its issue. A failure with no failed test, such " +
-			"as a build error, has the end of its log. It changes nothing.",
+			"as a run that matched no test, has the end of its log. A build error stops the run before a VM " +
+			"starts: each client is incomplete, and run_status has the end of the build log. It changes nothing.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, s.intSummary)
 }

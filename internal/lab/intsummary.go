@@ -31,6 +31,10 @@ import (
 	"github.com/osapi-io/osapi-mcp/internal/pattern"
 )
 
+// noTests ends the line of go test for a run whose pattern matches no test.
+// go test calls that run ok.
+const noTests = "[no tests to run]"
+
 // defaultClients are the clients that `just int` runs the suite through.
 var defaultClients = []string{"cli", "sdk"}
 
@@ -50,7 +54,8 @@ var (
 // through each client, with each failure split into new and known. An
 // empty runID reads .lab/int, where the last `just int` writes; a runID
 // reads .lab/runs/<runID>/int. With no vms, it reads each VM of the lab;
-// with no clients, cli and sdk.
+// with no clients, the clients that each VM has a log of, or cli and sdk for a
+// VM with no log.
 func (l *Lab) IntSummary(
 	runID string,
 	vms []string,
@@ -73,7 +78,8 @@ func (l *Lab) IntSummary(
 			return IntSummary{}, err
 		}
 	}
-	if len(clients) == 0 {
+	anyClient := len(clients) == 0
+	if anyClient {
 		clients = defaultClients
 	}
 	for _, name := range slices.Concat(vms, clients) {
@@ -89,16 +95,30 @@ func (l *Lab) IntSummary(
 
 	summary := IntSummary{Dir: dir}
 	for _, vm := range vms {
+		var results []IntResult
 		for _, client := range clients {
 			result, err := l.intResult(filepath.Join(dir, vm+"-"+client+".log"), vm, client, known)
 			if err != nil {
 				return IntSummary{}, err
 			}
-			summary.Results = append(summary.Results, result)
+			results = append(results, result)
 		}
+		// The VMs of one run share the clients, so a VM can have a log of one
+		// client only. The other client is then not missing.
+		if anyClient && slices.ContainsFunc(results, hasLog) {
+			results = slices.DeleteFunc(results, func(r IntResult) bool { return !hasLog(r) })
+		}
+		summary.Results = append(summary.Results, results...)
 	}
 
 	return summary, nil
+}
+
+// hasLog reports whether the suite wrote a log for the result.
+func hasLog(
+	result IntResult,
+) bool {
+	return result.Finished != nil
 }
 
 // intResult reads the log of the suite on one VM through one client.
@@ -135,7 +155,7 @@ func (l *Lab) intResult(
 			failed = append(failed, m[1])
 		}
 		if m := endPattern.FindStringSubmatch(line); m != nil {
-			ended, passed = true, m[1] == "ok"
+			ended, passed = true, m[1] == "ok" && !strings.HasSuffix(line, noTests)
 			if durationPattern.MatchString(m[2]) {
 				result.Duration = m[2]
 			}
