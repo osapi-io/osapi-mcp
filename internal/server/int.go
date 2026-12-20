@@ -32,7 +32,7 @@ import (
 type IntInput struct {
 	Session string   `json:"session"           jsonschema:"the session that holds the lab, from lab_session"`
 	VMs     []string `json:"vms,omitempty"     jsonschema:"the VMs to test; empty is each VM of the lab"`
-	Clients []string `json:"clients,omitempty" jsonschema:"the clients to test, cli or sdk; empty is both"`
+	Clients []string `json:"clients,omitempty" jsonschema:"the clients to test on each VM, cli or sdk; empty is both on one VM, and one for each VM in turn on two or more"`
 	Osapi   string   `json:"osapi,omitempty"   jsonschema:"the absolute path of the worktree of osapi whose suite runs, on the machine of the server; empty is the checkout beside the lab"`
 }
 

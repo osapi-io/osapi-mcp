@@ -93,7 +93,7 @@ func (s *IntSummaryPublicTestSuite) TestIntSummary() {
 		wantErr string
 	}{
 		{
-			name: "each VM of the lab through each client, split into new and known",
+			name: "each VM of the lab through the clients that it ran, split into new and known",
 			vars: true,
 			files: map[string]string{
 				".lab/int/ubuntu-1-cli.log": passLog,
@@ -109,12 +109,6 @@ func (s *IntSummaryPublicTestSuite) TestIntSummary() {
 					Duration: "612.5s",
 					Finished: &finished,
 					Log:      ".lab/int/ubuntu-1-cli.log",
-				},
-				{
-					VM:     "ubuntu-1",
-					Client: "sdk",
-					Status: "missing",
-					Log:    ".lab/int/ubuntu-1-sdk.log",
 				},
 				{
 					VM:       "fedora-1",
@@ -181,6 +175,63 @@ func (s *IntSummaryPublicTestSuite) TestIntSummary() {
 							Issue: "https://github.com/osapi-io/osapi/issues/2",
 						},
 					},
+				},
+			}},
+		},
+		{
+			name: "a VM with no log is missing through each client",
+			vms:  []string{"ubuntu-1"},
+			want: lab.IntSummary{Dir: ".lab/int", Results: []lab.IntResult{
+				{
+					VM:     "ubuntu-1",
+					Client: "cli",
+					Status: "missing",
+					Log:    ".lab/int/ubuntu-1-cli.log",
+				},
+				{
+					VM:     "ubuntu-1",
+					Client: "sdk",
+					Status: "missing",
+					Log:    ".lab/int/ubuntu-1-sdk.log",
+				},
+			}},
+		},
+		{
+			name:    "a client that the caller names is missing with no log",
+			vms:     []string{"ubuntu-1"},
+			clients: []string{"cli", "sdk"},
+			files:   map[string]string{".lab/int/ubuntu-1-cli.log": ""},
+			want: lab.IntSummary{Dir: ".lab/int", Results: []lab.IntResult{
+				{
+					VM:       "ubuntu-1",
+					Client:   "cli",
+					Status:   "incomplete",
+					Finished: &finished,
+					Log:      ".lab/int/ubuntu-1-cli.log",
+				},
+				{
+					VM:     "ubuntu-1",
+					Client: "sdk",
+					Status: "missing",
+					Log:    ".lab/int/ubuntu-1-sdk.log",
+				},
+			}},
+		},
+		{
+			name: "a run that matched no test fails",
+			vms:  []string{"ubuntu-1"},
+			files: map[string]string{
+				".lab/int/ubuntu-1-cli.log": "ok  \tgithub.com/osapi-io/osapi/test/integration\t0.077s [no tests to run]\n",
+			},
+			want: lab.IntSummary{Dir: ".lab/int", Results: []lab.IntResult{
+				{
+					VM:       "ubuntu-1",
+					Client:   "cli",
+					Status:   "fail",
+					Duration: "0.077s",
+					Finished: &finished,
+					Log:      ".lab/int/ubuntu-1-cli.log",
+					Tail:     "ok  \tgithub.com/osapi-io/osapi/test/integration\t0.077s [no tests to run]",
 				},
 			}},
 		},

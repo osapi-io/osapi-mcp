@@ -118,7 +118,7 @@ type IntResult struct {
 	// issue.
 	Known []KnownFailure `json:"known,omitempty"`
 	// Tail is the end of a log that failed with no failed test, such as a
-	// build error.
+	// build error or a run that matched no test.
 	Tail string `json:"tail,omitempty"`
 	// Log is the path of the log, from the checkout.
 	Log string `json:"log"`
