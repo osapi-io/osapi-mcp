@@ -59,7 +59,7 @@ func (s *ClientPublicTestSuite) expectClient(
 		DoAndReturn(func(_ context.Context, cmd command.Command) (command.Result, error) {
 			s.Equal("/lab/.lab/bin/osapi", cmd.Name)
 			s.Equal(
-				append([]string{"-f", "/lab/.lab/config/cli.yaml", "client"}, args...),
+				append([]string{"-f", "/lab/.lab/config/osapi.yaml", "client"}, args...),
 				cmd.Args,
 			)
 			s.Equal(labDir, cmd.Dir)

@@ -37,7 +37,7 @@ func (l *Lab) osapi(
 ) error {
 	res, err := l.Runner.Run(ctx, command.Command{
 		Name: l.path(".lab", "bin", "osapi"),
-		Args: append([]string{"-f", l.path(".lab", "config", "cli.yaml"), "client"}, args...),
+		Args: append([]string{"-f", l.path(".lab", "config", "osapi.yaml"), "client"}, args...),
 		Dir:  l.Dir,
 	})
 	if err != nil {
