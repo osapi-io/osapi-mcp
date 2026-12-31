@@ -38,8 +38,8 @@ type IntInput struct {
 
 func (s *Server) addInt(
 	srv *mcp.Server,
-) {
-	addActingTool(s, srv, &mcp.Tool{
+) error {
+	return addActingTool(s, srv, &mcp.Tool{
 		Name: "int",
 		Description: "Run osapi's integration suite on the VMs, with its write tests, as just int does. A full " +
 			"pass takes about half an hour, so it runs in the background: read it with run_status and int_summary, " +

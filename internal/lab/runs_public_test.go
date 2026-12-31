@@ -292,6 +292,16 @@ func (s *RunsPublicTestSuite) TestBump() {
 			wantErr:   "record the run: disk full",
 			wantSpans: []string{"run.put under tool failed"},
 		},
+		{
+			name: "a run whose time does not marshal does not start",
+			in:   lab.RunInput{Session: "osapi-1139"},
+			setup: func() {
+				s.lab.Now = func() time.Time { return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) }
+			},
+			steps:     []step{{out: heldBy1139}},
+			wantErr:   "record the run: json: error calling MarshalJSON for type *time.Time: year outside of range [0,9999]",
+			wantSpans: []string{"run.put under tool failed"},
+		},
 	}
 
 	for _, tt := range tests {

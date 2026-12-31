@@ -143,7 +143,7 @@ func (s *SpanPublicTestSuite) TestStart() {
 	}
 }
 
-func (s *SpanPublicTestSuite) TestEnd() {
+func (s *SpanPublicTestSuite) TestStatus() {
 	tests := []struct {
 		name       string
 		err        error
@@ -172,7 +172,8 @@ func (s *SpanPublicTestSuite) TestEnd() {
 		s.Run(tt.name, func() {
 			_, span := tracing.Root(context.Background(), "tool.denials")
 
-			tracing.End(span, tt.err)
+			tracing.Status(span, tt.err)
+			span.End()
 
 			s.Require().Len(s.recorder.Ended(), 1)
 			got := s.recorder.Ended()[0]

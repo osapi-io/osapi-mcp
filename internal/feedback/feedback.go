@@ -92,10 +92,13 @@ func (s *Store) Add(
 	e Entry,
 ) (err error) {
 	_, span := tracing.Start(ctx, "feedback.add")
-	defer func() { tracing.End(span, err) }()
+	defer func() { tracing.Status(span, err); span.End() }()
 
-	// An Entry has only strings, an int and a time, which always marshal.
-	line, _ := json.Marshal(e) //nolint:errcheck
+	// A time after the year 9999 does not marshal.
+	line, err := json.Marshal(e)
+	if err != nil {
+		return fmt.Errorf("write feedback: %w", err)
+	}
 	line = append(line, '\n')
 
 	s.mu.Lock()
@@ -160,7 +163,7 @@ func (s *Store) List(
 	limit int,
 ) (_ List, err error) {
 	_, span := tracing.Start(ctx, "feedback.list")
-	defer func() { tracing.End(span, err) }()
+	defer func() { tracing.Status(span, err); span.End() }()
 
 	s.mu.Lock()
 	data, err := s.FS.ReadFile(s.Path)

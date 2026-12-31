@@ -75,8 +75,11 @@ func (l Lsof) WhoIs(
 		value := line[1:]
 		switch line[0] {
 		case 'p':
-			c = caller.Caller{Addr: remoteAddr}
-			c.PID, _ = strconv.Atoi(value) //nolint:errcheck // lsof writes digits; 0 is no PID
+			pid, err := strconv.Atoi(value)
+			if err != nil {
+				return caller.Caller{}, fmt.Errorf("local peer %s: %w", remoteAddr, err)
+			}
+			c = caller.Caller{Addr: remoteAddr, PID: pid}
 		case 'c':
 			c.Command = value
 		case 'L':

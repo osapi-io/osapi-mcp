@@ -36,6 +36,11 @@ linters:
           msg: use pattern.New or handle the error; a Must helper panics
         - pattern: ^Must[A-Z].*$
           msg: return an error; a Must helper panics
+    spancheck:
+      # tracing.Root and tracing.Start open a span and return it. spancheck
+      # does not check them, and checks that each caller ends the span.
+      extra-start-span-signatures:
+        - "tracing\\.(Root|Start)\\(:opentelemetry"
     staticcheck:
       # The default set, and ST1003, which checks the case of an initialism
       # in a name. The initialisms are staticcheck's default list, which

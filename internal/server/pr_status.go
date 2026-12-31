@@ -36,8 +36,8 @@ type PRStatusInput struct {
 
 func (s *Server) addPRStatus(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "pr_status",
 		Description: "Read whether a pull request of osapi-io can merge: its head commit, its state and " +
 			"mergeable state, the labels standards-reviewed and code-reviewed, the last comment of each review " +

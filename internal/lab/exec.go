@@ -137,8 +137,7 @@ func (c *capped) Write(
 ) (int, error) {
 	keep := p[:min(len(p), maxOutput-c.buf.Len())]
 	c.truncated = c.truncated || len(keep) < len(p)
-	// The Write of a Buffer returns no error.
-	_, _ = c.buf.Write(keep) //nolint:errcheck
+	_, _ = c.buf.Write(keep)
 
 	return len(p), nil
 }

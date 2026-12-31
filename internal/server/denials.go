@@ -52,8 +52,8 @@ type DenialsOutput struct {
 
 func (s *Server) addDenials(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "denials",
 		Description: "Read the SELinux AVCs and the AppArmor denials on the VMs of the lab since a time, grouped " +
 			"by source (the scontext, or the profile), target (the tcontext, or the path), class and " +

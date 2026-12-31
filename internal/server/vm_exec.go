@@ -36,8 +36,8 @@ type VMExecInput struct {
 
 func (s *Server) addVMExec(
 	srv *mcp.Server,
-) {
-	addActingTool(s, srv, &mcp.Tool{
+) error {
+	return addActingTool(s, srv, &mcp.Tool{
 		Name: "vm_exec",
 		Description: "Run one shell command on a VM, and give its exit code and its output. It runs as a user " +
 			"with no rights and no stdin: it cannot use sudo, systemctl, the journal or the network, and reads what each " +

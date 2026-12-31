@@ -70,19 +70,18 @@ func TestFeedbackPublicTestSuite(t *testing.T) {
 }
 
 // failOn returns a file system that fails each call of fn.
-func failOn(
+func (s *FeedbackPublicTestSuite) failOn(
 	fn avfs.FnVFS,
 ) avfs.VFS {
 	fs := failfs.New(memfs.New())
-	// SetFailFunc fails only for a nil function.
-	_ = fs.SetFailFunc( //nolint:errcheck
+	s.Require().NoError(fs.SetFailFunc(
 		func(_ avfs.VFSBase, got avfs.FnVFS, _ *failfs.FailParam) error {
 			if got == fn {
 				return errors.New("disk full")
 			}
 
 			return nil
-		})
+		}))
 
 	return fs
 }
@@ -134,39 +133,45 @@ func (s *FeedbackPublicTestSuite) TestAdd() {
 			),
 		},
 		{
+			name:    "an entry whose time does not marshal",
+			fs:      memfs.New(),
+			adds:    []feedback.Entry{{Time: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}},
+			wantErr: "write feedback: json: error calling MarshalJSON for type *time.Time: year outside of range [0,9999]",
+		},
+		{
 			name:    "a directory that cannot be made",
-			fs:      failOn(avfs.FnMkdirAll),
+			fs:      s.failOn(avfs.FnMkdirAll),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
 		{
 			name:    "a file that cannot be opened",
-			fs:      failOn(avfs.FnOpenFile),
+			fs:      s.failOn(avfs.FnOpenFile),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
 		{
 			name:    "a file whose size cannot be read",
-			fs:      failOn(avfs.FnFileStat),
+			fs:      s.failOn(avfs.FnFileStat),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
 		{
 			name:    "a file whose last byte cannot be read",
-			fs:      failOn(avfs.FnFileReadAt),
+			fs:      s.failOn(avfs.FnFileReadAt),
 			before:  []byte("x"),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
 		{
 			name:    "a file that cannot be written",
-			fs:      failOn(avfs.FnFileWrite),
+			fs:      s.failOn(avfs.FnFileWrite),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
 		{
 			name:    "a file that cannot be closed",
-			fs:      failOn(avfs.FnFileClose),
+			fs:      s.failOn(avfs.FnFileClose),
 			adds:    []feedback.Entry{entry(1)},
 			wantErr: "write feedback: disk full",
 		},
@@ -262,7 +267,7 @@ func (s *FeedbackPublicTestSuite) TestList() {
 		},
 		{
 			name:    "a file that cannot be read",
-			fs:      failOn(avfs.FnReadFile),
+			fs:      s.failOn(avfs.FnReadFile),
 			limit:   10,
 			wantErr: "read feedback: disk full",
 		},

@@ -37,8 +37,8 @@ type IntSummaryInput struct {
 
 func (s *Server) addIntSummary(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "int_summary",
 		Description: "Read the result of osapi's integration suite in the lab, for each VM through each client " +
 			"that it ran (cli, sdk or both): pass, fail, incomplete (still running, or stopped) or missing, the time it took, " +

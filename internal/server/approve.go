@@ -35,8 +35,8 @@ type ApproveInput struct {
 
 func (s *Server) addApprove(
 	srv *mcp.Server,
-) {
-	addGuardedTool(s, srv, &mcp.Tool{
+) error {
+	return addGuardedTool(s, srv, &mcp.Tool{
 		Name: "approve",
 		Description: "Approve a request of teardown, which then runs one time, in the background. Read the request " +
 			"with run_status first: it tells what runs and who asked for it. It changes the lab, and the audit log " +

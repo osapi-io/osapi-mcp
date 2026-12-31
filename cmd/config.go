@@ -173,11 +173,13 @@ func loadConfig(
 	v.AutomaticEnv()
 	for _, s := range settings {
 		v.SetDefault(s.key, s.value)
-		// The flag exists: addFlags added it.
-		_ = v.BindPFlag(s.key, flags.Lookup(s.flag)) //nolint:errcheck
+		if err := v.BindPFlag(s.key, flags.Lookup(s.flag)); err != nil {
+			return Config{}, fmt.Errorf("read config: %w", err)
+		}
 	}
-	// The flag exists: the root command added it.
-	_ = v.BindPFlag("debug", flags.Lookup("debug")) //nolint:errcheck
+	if err := v.BindPFlag("debug", flags.Lookup("debug")); err != nil {
+		return Config{}, fmt.Errorf("read config: %w", err)
+	}
 
 	if file := flags.Lookup("config").Value.String(); file != "" {
 		v.SetConfigFile(file)

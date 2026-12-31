@@ -38,7 +38,6 @@ func Root(
 	ctx context.Context,
 	span string,
 ) (context.Context, trace.Span) {
-	//nolint:spancheck // returns the span to its caller
 	return otel.Tracer(name).
 		Start(ctx, span, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer))
 }
@@ -55,14 +54,14 @@ func Start(
 		return ctx, trace.SpanFromContext(ctx)
 	}
 
-	//nolint:spancheck // returns the span to its caller
 	return otel.Tracer(name).Start(ctx, span, trace.WithAttributes(attrs...))
 }
 
-// End ends a span. With an error, the span has the error status and the type
-// of the innermost error. The text of the error is in the audit line, which
-// has the ID of the trace.
-func End(
+// Status gives a span the result of its operation. With an error, the span
+// has the error status and the type of the innermost error. The text of the
+// error is in the audit line, which has the ID of the trace. The caller ends
+// the span, so spancheck can see that each span ends.
+func Status(
 	span trace.Span,
 	err error,
 ) {
@@ -73,7 +72,6 @@ func End(
 		span.SetStatus(codes.Error, "")
 		span.SetAttributes(attribute.String("error.type", fmt.Sprintf("%T", err)))
 	}
-	span.End()
 }
 
 // ID returns the ID of the trace of ctx, or "" outside a trace.
