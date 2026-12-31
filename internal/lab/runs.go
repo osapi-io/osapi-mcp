@@ -112,7 +112,7 @@ func (l *Lab) Run(
 	id string,
 ) (_ Run, err error) {
 	_, span := tracing.Start(ctx, "run.get")
-	defer func() { tracing.End(span, err) }()
+	defer func() { tracing.Status(span, err); span.End() }()
 
 	if !namePattern.MatchString(id) {
 		return Run{}, fmt.Errorf("%q is not a run ID", id)
@@ -238,7 +238,8 @@ func (l *Lab) run(
 		err = errors.Join(err, writeErr)
 		run.Status, run.Error = StatusFailed, err.Error()
 	}
-	tracing.End(span, err)
+	tracing.Status(span, err)
+	span.End()
 	l.active.Store(nil)
 	l.live.Delete(run.ID)
 	ended(run)
@@ -273,10 +274,13 @@ func (l *Lab) writeRun(
 	run Run,
 ) (err error) {
 	_, span := tracing.Start(ctx, "run.put")
-	defer func() { tracing.End(span, err) }()
+	defer func() { tracing.Status(span, err); span.End() }()
 
-	// A Run has only strings and times, which always marshal.
-	data, _ := json.Marshal(run) //nolint:errcheck
+	// A time after the year 9999 does not marshal.
+	data, err := json.Marshal(run)
+	if err != nil {
+		return fmt.Errorf("record the run: %w", err)
+	}
 	path := l.runFile(run.ID)
 	if err := l.FS.WriteFile(path+".tmp", data, 0o600); err != nil {
 		return fmt.Errorf("record the run: %w", err)

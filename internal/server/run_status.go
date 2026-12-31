@@ -35,8 +35,8 @@ type RunStatusInput struct {
 
 func (s *Server) addRunStatus(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "run_status",
 		Description: "Read a run of bump, int or teardown: requested (it waits for an owner), expired (nobody approved " +
 			"it in an hour), running, ok, failed or interrupted (the server stopped before the run ended), its times, and the end of its output. For the failed tests of int, read " +

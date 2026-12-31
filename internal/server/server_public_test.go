@@ -33,12 +33,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/suite"
 	"go.opentelemetry.io/otel"
@@ -186,7 +188,9 @@ func (s *serverSuite) start(
 		Now:     func() time.Time { return now },
 	}
 	s.server = srv
-	s.http = httptest.NewServer(srv.Handler())
+	handler, err := srv.Handler()
+	s.Require().NoError(err)
+	s.http = httptest.NewServer(handler)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
@@ -415,7 +419,9 @@ func (s *ServerPublicTestSuite) TestHandler() {
 				req.Host = ""
 				rec := httptest.NewRecorder()
 
-				srv.Handler().ServeHTTP(rec, req)
+				handler, err := srv.Handler()
+				s.Require().NoError(err)
+				handler.ServeHTTP(rec, req)
 
 				s.Equal(http.StatusForbidden, rec.Code)
 			},
@@ -453,7 +459,9 @@ func (s *ServerPublicTestSuite) TestHandler() {
 					Now:    time.Now,
 				}
 
-				srv.Handler().ServeHTTP(rec, req)
+				handler, err := srv.Handler()
+				s.Require().NoError(err)
+				handler.ServeHTTP(rec, req)
 
 				s.Equal(http.StatusForbidden, rec.Code)
 			},
@@ -880,7 +888,9 @@ func (s *serverSuite) post(
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, req)
+	handler, err := srv.Handler()
+	s.Require().NoError(err)
+	handler.ServeHTTP(rec, req)
 
 	return rec
 }
@@ -915,9 +925,11 @@ func (s *ServerPublicTestSuite) TestStart() {
 		// listeners returns the listeners of the row, opened.
 		listeners func() []net.Listener
 		// stop ends ctx after the server answers, when set.
-		stop    bool
-		wantErr string
-		wantLog []string
+		stop bool
+		// schemaErr is the error of the schema of the input of each tool.
+		schemaErr error
+		wantErr   string
+		wantLog   []string
 	}{
 		{
 			name: "each listener serves until ctx ends, then each closes",
@@ -934,10 +946,25 @@ func (s *ServerPublicTestSuite) TestStart() {
 			},
 			wantErr: "serve: socket closed",
 		},
+		{
+			name: "a tool whose input has no schema closes each listener and serves nothing",
+			listeners: func() []net.Listener {
+				return []net.Listener{s.listen()}
+			},
+			schemaErr: errors.New("chan int has no schema"),
+			wantErr:   "the input of tool lab_status: chan int has no schema",
+		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
+			if tt.schemaErr != nil {
+				s.T().Cleanup(server.SetForType(
+					func(reflect.Type, *jsonschema.ForOptions) (*jsonschema.Schema, error) {
+						return nil, tt.schemaErr
+					},
+				))
+			}
 			var logs bytes.Buffer
 			srv := &server.Server{
 				Logger: slog.New(slog.NewTextHandler(&logs, nil)),
@@ -973,6 +1000,41 @@ func (s *ServerPublicTestSuite) TestStart() {
 				_, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second)
 				s.Error(err)
 			}
+		})
+	}
+}
+
+func (s *ServerPublicTestSuite) TestAccepted() {
+	tests := []struct {
+		name    string
+		args    string
+		want    string
+		wantErr string
+	}{
+		{name: "a call with no arguments", want: `{}`},
+		{name: "a call with arguments", args: `{"vm":"ubuntu-1"}`, want: `{"vm":"ubuntu-1"}`},
+		{
+			name:    "arguments that are not an object",
+			args:    `[1]`,
+			wantErr: "read the arguments: json: cannot unmarshal array into Go value of type map[string]jsontext.Value",
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			got, withheld, err := server.Accepted(&server.Server{}, &mcp.CallToolParamsRaw{
+				Name:      "lab_status",
+				Arguments: json.RawMessage(tt.args),
+			})
+
+			if tt.wantErr != "" {
+				s.EqualError(err, tt.wantErr)
+
+				return
+			}
+			s.Require().NoError(err)
+			s.JSONEq(tt.want, string(got))
+			s.Nil(withheld)
 		})
 	}
 }

@@ -102,6 +102,12 @@ func (s *LsofPublicTestSuite) TestWhoIs() {
 			wantErr: "local peer 127.0.0.1:53445: no process of this machine holds it",
 		},
 		{
+			name:    "a process whose PID is not a number",
+			addr:    "127.0.0.1:53445",
+			out:     "pabc\ncclaude\nLbob\nf12\nn127.0.0.1:53445->127.0.0.1:8765\n",
+			wantErr: `local peer 127.0.0.1:53445: strconv.Atoi: parsing "abc": invalid syntax`,
+		},
+		{
 			name:    "lsof finds nothing",
 			addr:    "127.0.0.1:53445",
 			err:     &command.ExitError{Name: "lsof", Code: 1},

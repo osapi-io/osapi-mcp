@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osapi-io/osapi-mcp/cmd"
@@ -82,7 +83,9 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 	}
 
 	tests := []struct {
-		name    string
+		name string
+		// flags are the flags that LoadConfig reads; nil is cmd.NewFlags.
+		flags   *pflag.FlagSet
 		args    []string
 		env     map[string]string
 		want    cmd.Config
@@ -192,6 +195,21 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 			args:    []string{"--port", "70000"},
 			wantErr: "server.port 70000 is not from 1 to 65535",
 		},
+		{
+			name:    "flags with no flag of a setting",
+			flags:   pflag.NewFlagSet("serve", pflag.ContinueOnError),
+			wantErr: `read config: flag for "lab.dir" is nil`,
+		},
+		{
+			name: "flags with no --debug",
+			flags: func() *pflag.FlagSet {
+				flags := pflag.NewFlagSet("serve", pflag.ContinueOnError)
+				cmd.AddFlags(flags)
+
+				return flags
+			}(),
+			wantErr: `read config: flag for "debug" is nil`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -199,7 +217,10 @@ func (s *ConfigPublicTestSuite) TestLoadConfig() {
 			for k, v := range tt.env {
 				s.T().Setenv(k, v)
 			}
-			flags := cmd.NewFlags()
+			flags := tt.flags
+			if flags == nil {
+				flags = cmd.NewFlags()
+			}
 			s.Require().NoError(flags.Parse(tt.args))
 
 			got, err := cmd.LoadConfig(flags)

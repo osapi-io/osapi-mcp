@@ -43,8 +43,8 @@ type LabStatusOutput struct {
 
 func (s *Server) addLabStatus(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "lab_status",
 		Description: "Read the state of the lab: who holds its lock (a session such as osapi-1139, or one run) and " +
 			"since when, the build of the controller, each agent with its state and build, and the last build " +

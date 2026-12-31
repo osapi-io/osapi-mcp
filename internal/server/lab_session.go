@@ -43,8 +43,8 @@ type LabSessionInput struct {
 
 func (s *Server) addLabSession(
 	srv *mcp.Server,
-) {
-	addActingTool(s, srv, &mcp.Tool{
+) error {
+	return addActingTool(s, srv, &mcp.Tool{
 		Name: "lab_session",
 		Description: "Take the lock of the lab for a session, or give it back. Take it before bump and int, and " +
 			"give it back when you finish, also when a step fails: each other agent waits for it. It does not " +

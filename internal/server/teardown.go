@@ -41,8 +41,8 @@ var errNoOwner = errors.New(
 
 func (s *Server) addTeardown(
 	srv *mcp.Server,
-) {
-	addActingTool(s, srv, &mcp.Tool{
+) error {
+	return addActingTool(s, srv, &mcp.Tool{
 		Name: "teardown",
 		Description: "Ask an owner of the lab to remove it from the hub, with each VM, as just teardown does. This " +
 			"call only records the request, and gives its ID. Give the ID to an owner: the teardown runs after the " +

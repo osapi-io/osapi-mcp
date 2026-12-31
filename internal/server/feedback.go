@@ -68,8 +68,8 @@ type FeedbackListOutput struct {
 
 func (s *Server) addFeedback(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "feedback",
 		Description: "Record a workflow of the lab that was slow or hard: what it was, what you ran in place of " +
 			"a tool, the tool that you wish existed, and what it cost. Use it each time you run commands for " +
@@ -125,8 +125,8 @@ func (s *Server) feedback(
 
 func (s *Server) addFeedbackList(
 	srv *mcp.Server,
-) {
-	addTool(s, srv, &mcp.Tool{
+) error {
+	return addTool(s, srv, &mcp.Tool{
 		Name: "feedback_list",
 		Description: "Read the notes that the feedback tool recorded, the newest first: each workflow that was " +
 			"slow, what the caller ran in its place, the tool that it wished existed, and who sent it. Each " +

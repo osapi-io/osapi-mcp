@@ -60,7 +60,7 @@ func (Exec) Run(
 		"exec "+program,
 		attribute.String("process.executable.name", program),
 	)
-	defer func() { tracing.End(span, err) }()
+	defer func() { tracing.Status(span, err); span.End() }()
 
 	c := exec.CommandContext(ctx, cmd.Name, cmd.Args...)
 	c.WaitDelay = waitDelay

@@ -80,7 +80,7 @@ func (l *Log) Write(
 	e Entry,
 ) (err error) {
 	_, span := tracing.Start(ctx, "audit.write")
-	defer func() { tracing.End(span, err) }()
+	defer func() { tracing.Status(span, err); span.End() }()
 
 	line, err := json.Marshal(e)
 	if err != nil {

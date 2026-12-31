@@ -37,8 +37,8 @@ type BumpInput struct {
 
 func (s *Server) addBump(
 	srv *mcp.Server,
-) {
-	addActingTool(s, srv, &mcp.Tool{
+) error {
+	return addActingTool(s, srv, &mcp.Tool{
 		Name: "bump",
 		Description: "Build osapi and put it into the running processes of the hub and the VMs, with no new " +
 			"images, as just bump does. It takes about two minutes, so it runs in the background: read it with " +

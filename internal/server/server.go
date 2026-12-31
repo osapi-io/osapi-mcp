@@ -103,27 +103,34 @@ type argument struct {
 }
 
 // Handler returns the HTTP handler of the server: MCP over streamable
-// HTTP, for each caller that the tailnet or the OS names.
-func (s *Server) Handler() http.Handler {
+// HTTP, for each caller that the tailnet or the OS names. It fails when the
+// input of a tool has no schema.
+func (s *Server) Handler() (http.Handler, error) {
 	srv := mcp.NewServer(&mcp.Implementation{Name: Name, Version: s.Version}, &mcp.ServerOptions{
 		Instructions: instructions,
 		Logger:       s.Logger,
 	})
 	srv.AddReceivingMiddleware(s.auditCalls)
 	s.arguments = map[string][]argument{}
-	s.addLabStatus(srv)
-	s.addIntSummary(srv)
-	s.addDenials(srv)
-	s.addPRStatus(srv)
-	s.addFeedback(srv)
-	s.addFeedbackList(srv)
-	s.addLabSession(srv)
-	s.addBump(srv)
-	s.addInt(srv)
-	s.addRunStatus(srv)
-	s.addVMExec(srv)
-	s.addTeardown(srv)
-	s.addApprove(srv)
+	for _, add := range []func(*mcp.Server) error{
+		s.addLabStatus,
+		s.addIntSummary,
+		s.addDenials,
+		s.addPRStatus,
+		s.addFeedback,
+		s.addFeedbackList,
+		s.addLabSession,
+		s.addBump,
+		s.addInt,
+		s.addRunStatus,
+		s.addVMExec,
+		s.addTeardown,
+		s.addApprove,
+	} {
+		if err := add(srv); err != nil {
+			return nil, err
+		}
+	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
@@ -133,7 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(Path, s.checkHost(s.identify(mcpHandler)))
 
-	return mux
+	return mux, nil
 }
 
 // ShutdownTimeout is how long the calls that run get to end after the
@@ -142,12 +149,21 @@ const ShutdownTimeout = 10 * time.Second
 
 // Start serves the MCP server on each listener until ctx ends, then gives
 // the calls that run ShutdownTimeout to end, and closes the listeners. A
-// listener that fails ends Start with its error.
+// listener that fails ends Start with its error. When Handler fails, Start
+// closes the listeners and serves nothing.
 func (s *Server) Start(
 	ctx context.Context,
 	listeners []net.Listener,
 ) error {
-	httpServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	handler, err := s.Handler()
+	if err != nil {
+		for _, ln := range listeners {
+			_ = ln.Close()
+		}
+
+		return err
+	}
+	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	errs := make(chan error, len(listeners))
 	for _, ln := range listeners {
@@ -252,7 +268,7 @@ func (s *Server) identify(
 			return
 		}
 		// A Caller has only strings and an int, which always marshal.
-		data, _ := json.Marshal(c) //nolint:errcheck
+		data, _ := json.Marshal(c)
 		r.Header.Set(callerHeader, string(data))
 		next.ServeHTTP(w, r)
 	})
@@ -275,6 +291,9 @@ type handler[In, Out any] func(ctx context.Context, in In) (Out, error)
 // sentence or a command does not match: it has a space or a quote.
 const namePattern = `^[A-Za-z0-9._/:+-]{0,200}$`
 
+// forType makes the input schema of a tool from the type of its input.
+var forType = jsonschema.ForType
+
 // addTool adds a tool that runs h. An argument that is a string and not free
 // text must have the shape of a name.
 func addTool[In, Out any](
@@ -282,10 +301,11 @@ func addTool[In, Out any](
 	srv *mcp.Server,
 	tool *mcp.Tool,
 	h handler[In, Out],
-) {
-	// mcp.AddTool does not permit a type with no schema, so a type that has
-	// none does not start the server.
-	schema, _ := jsonschema.For[In](nil) //nolint:errcheck
+) error {
+	schema, err := forType(reflect.TypeFor[In](), nil)
+	if err != nil {
+		return fmt.Errorf("the input of tool %s: %w", tool.Name, err)
+	}
 	s.arguments[tool.Name] = []argument{}
 	for _, field := range reflect.VisibleFields(reflect.TypeFor[In]()) {
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
@@ -306,12 +326,19 @@ func addTool[In, Out any](
 		in In,
 	) (*mcp.CallToolResult, Out, error) {
 		c := callFrom(ctx)
-		c.ran = true
-		c.input, c.withheld = s.accepted(req.Params)
-		out, err := h(ctx, in)
+		var out Out
+		var err error
+		// A call whose arguments the server cannot read is refused.
+		c.input, c.withheld, err = s.accepted(req.Params)
+		if err == nil {
+			c.ran = true
+			out, err = h(ctx, in)
+		}
 
 		return nil, out, err
 	})
+
+	return nil
 }
 
 // mayAct refuses a caller that may not use a tool that changes the lab. A
@@ -364,10 +391,10 @@ func addActingTool[In, Out any](
 	srv *mcp.Server,
 	tool *mcp.Tool,
 	h handler[In, Out],
-) {
+) error {
 	tool.Description += " It changes the lab, and the audit log names you as the caller. Only a process of the " +
 		"machine of the server, or a caller that its config lists, may use it."
-	addGuardedTool(s, srv, tool, s.mayAct, h)
+	return addGuardedTool(s, srv, tool, s.mayAct, h)
 }
 
 // addGuardedTool adds a tool that refuses each caller that permit refuses,
@@ -378,9 +405,10 @@ func addGuardedTool[In, Out any](
 	tool *mcp.Tool,
 	permit func(caller.Caller) error,
 	h handler[In, Out],
-) {
+) error {
 	tool.Annotations = &mcp.ToolAnnotations{DestructiveHint: new(true)}
-	addTool(s, srv, tool, func(
+
+	return addTool(s, srv, tool, func(
 		ctx context.Context,
 		in In,
 	) (Out, error) {
@@ -498,7 +526,8 @@ func (s *Server) auditCalls(
 		if callErr == nil {
 			callErr = auditErr
 		}
-		tracing.End(span, callErr)
+		tracing.Status(span, callErr)
+		span.End()
 		if auditErr != nil {
 			var failed mcp.CallToolResult
 			failed.SetError(fmt.Errorf("%s: %w", toolReq.Params.Name, auditErr))
@@ -511,13 +540,17 @@ func (s *Server) auditCalls(
 }
 
 // accepted returns the input for the audit line of a call that reached its
-// tool, and the names of the arguments whose text it leaves out.
+// tool, and the names of the arguments whose text it leaves out. It fails
+// for arguments that are not a JSON object.
 func (s *Server) accepted(
 	params *mcp.CallToolParamsRaw,
-) (json.RawMessage, []string) {
-	// The schema permitted the arguments, so they are an object or absent.
+) (json.RawMessage, []string, error) {
 	values := map[string]json.RawMessage{}
-	_ = json.Unmarshal(params.Arguments, &values) //nolint:errcheck
+	if len(params.Arguments) > 0 {
+		if err := json.Unmarshal(params.Arguments, &values); err != nil {
+			return nil, nil, fmt.Errorf("read the arguments: %w", err)
+		}
+	}
 	var withheld []string
 	for _, arg := range s.arguments[params.Name] {
 		if _, ok := values[arg.name]; ok && arg.text {
@@ -526,9 +559,9 @@ func (s *Server) accepted(
 		}
 	}
 	// The values came from JSON, so they always marshal.
-	data, _ := json.Marshal(values) //nolint:errcheck
+	data, _ := json.Marshal(values)
 
-	return data, withheld
+	return data, withheld, nil
 }
 
 // refusedInput is the input in the audit line of a refused call.
@@ -565,7 +598,7 @@ func (s *Server) refused(
 	}
 	in.Others = len(values) - len(in.Names)
 	// A refusedInput has only strings and an int, which always marshal.
-	data, _ := json.Marshal(in) //nolint:errcheck
+	data, _ := json.Marshal(in)
 
 	return params.Name, data, mismatch
 }
